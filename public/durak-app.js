@@ -1,0 +1,1480 @@
+'use strict';
+
+(() => {
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  const RANK = { 6: '6', 7: '7', 8: '8', 9: '9', 10: '10', 11: 'В', 12: 'Д', 13: 'К', 14: 'Т' };
+  const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
+  const EMOTES = ['Бито!', 'Ну и карта…', 'Ха-ха!', 'Реванш?', 'Думай быстрее', 'Красиво'];
+
+  const S = {
+    ws: null,
+    connected: false,
+    authed: false,
+    reconnect: 0,
+    reconnectTimer: null,
+    replaced: false,
+    profile: null,
+    config: { botLink: '', demo: true },
+    achievements: [],
+    backs: [],
+    online: 0,
+    screen: 'home',
+    room: null,
+    queue: null,
+    board: null,
+    boards: {},
+    boardPeriod: 'all',
+    seenTable: new Set(),
+    lastMoves: -1,
+    targetIndex: null,
+    resultKey: null,
+    sound: true,
+    maxCtx: null,
+    startParam: '',
+  };
+
+  const el = {
+    app: $('#app'),
+    splash: $('#splash'),
+    splashHint: $('#splashHint'),
+    btnRetry: $('#btnRetry'),
+    screens: $('#screens'),
+    topbar: $('#topbar'),
+    coinsValue: $('#coinsValue'),
+    topAvatar: $('#topAvatar'),
+    homeAvatar: $('#homeAvatar'),
+    homeName: $('#homeName'),
+    homeRank: $('#homeRank'),
+    homeStreak: $('#homeStreak'),
+    streakBadge: $('#streakBadge'),
+    dailyCard: $('#dailyCard'),
+    dailyHint: $('#dailyHint'),
+    dailyCta: $('#dailyCta'),
+    onlineCount: $('#onlineCount'),
+    miniBoard: $('#miniBoard'),
+    oppAvatar: $('#oppAvatar'),
+    oppName: $('#oppName'),
+    oppMeta: $('#oppMeta'),
+    oppChip: $('#oppChip'),
+    oppHand: $('#oppHand'),
+    trumpValue: $('#trumpValue'),
+    deck: $('#deck'),
+    deckCount: $('#deckCount'),
+    deckTrump: $('#deckTrump'),
+    discard: $('#discard'),
+    table: $('#table'),
+    hand: $('#hand'),
+    actions: $('#actions'),
+    turnNote: $('#turnNote'),
+    queueModal: $('#queueModal'),
+    queueTitle: $('#queueTitle'),
+    queueSub: $('#queueSub'),
+    btnQueueBot: $('#btnQueueBot'),
+    waitModal: $('#waitModal'),
+    roomCode: $('#roomCode'),
+    resultModal: $('#resultModal'),
+    resultBadge: $('#resultBadge'),
+    resultTitle: $('#resultTitle'),
+    resultSub: $('#resultSub'),
+    resultStats: $('#resultStats'),
+    leaveModal: $('#leaveModal'),
+    leaveText: $('#leaveText'),
+    friendModal: $('#friendModal'),
+    boardList: $('#boardList'),
+    boardTabs: $('#boardTabs'),
+    profAvatar: $('#profAvatar'),
+    profName: $('#profName'),
+    profSub: $('#profSub'),
+    profStats: $('#profStats'),
+    achGrid: $('#achGrid'),
+    achCount: $('#achCount'),
+    backsGrid: $('#backsGrid'),
+    coinsLabel: $('#coinsLabel'),
+    btnSound: $('#btnSound'),
+    demoNote: $('#demoNote'),
+    inviteLink: $('#inviteLink'),
+    friendsCount: $('#friendsCount'),
+    toasts: $('#toasts'),
+    emoteSheet: $('#emoteSheet'),
+    emoteGrid: $('#emoteGrid'),
+    confetti: $('#confetti'),
+  };
+
+  /* ---------------- utils ---------------- */
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[ch]));
+  }
+
+  function plural(n, one, few, many) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+    return many;
+  }
+
+  function hashString(str) {
+    let hash = 0;
+    for (let i = 0; i < String(str).length; i += 1) {
+      hash = (hash * 31 + String(str).charCodeAt(i)) | 0;
+    }
+    return Math.abs(hash);
+  }
+
+  function todayUtc() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function setAvatar(node, user, fallbackName) {
+    if (!node) return;
+    const name = String((user && user.name) || fallbackName || '?').trim() || '?';
+    const hue = hashString((user && user.uid) || name) % 300;
+    node.style.setProperty('--hue', hue);
+    node.innerHTML = '';
+    const initial = document.createElement('span');
+    initial.className = 'avatar__initial';
+    initial.textContent = name.charAt(0).toUpperCase();
+    node.appendChild(initial);
+    const src = user && user.avatar;
+    if (src) {
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      img.addEventListener('error', () => img.remove());
+      node.appendChild(img);
+    }
+  }
+
+  function toast(text, kind = 'info') {
+    const node = document.createElement('div');
+    node.className = `toast toast--${kind}`;
+    node.textContent = text;
+    el.toasts.appendChild(node);
+    setTimeout(() => {
+      node.classList.add('is-out');
+      setTimeout(() => node.remove(), 260);
+    }, 3200);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+    }
+    return Promise.resolve(fallbackCopy(text));
+  }
+
+  function fallbackCopy(text) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    try {
+      document.execCommand('copy');
+    } catch (err) {
+      /* ignore */
+    }
+    area.remove();
+  }
+
+  /* ---------------- sound ---------------- */
+
+  let audioCtx = null;
+
+  function audio() {
+    if (!audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      try {
+        audioCtx = new Ctx();
+      } catch (err) {
+        return null;
+      }
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return audioCtx;
+  }
+
+  function tone(freq, duration, type, volume, delay = 0) {
+    const ctx = audio();
+    if (!ctx) return;
+    const start = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(volume, start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + duration + 0.02);
+  }
+
+  function playSound(name) {
+    if (!S.sound) return;
+    switch (name) {
+      case 'card':
+        tone(190, 0.07, 'triangle', 0.05);
+        break;
+      case 'beat':
+        tone(300, 0.06, 'square', 0.035);
+        tone(440, 0.05, 'triangle', 0.03, 0.03);
+        break;
+      case 'click':
+        tone(520, 0.04, 'sine', 0.03);
+        break;
+      case 'coin':
+        tone(880, 0.08, 'sine', 0.04);
+        tone(1320, 0.1, 'sine', 0.03, 0.06);
+        break;
+      case 'win':
+        [523, 659, 784, 1047].forEach((freq, i) => tone(freq, 0.22, 'sine', 0.05, i * 0.1));
+        break;
+      case 'lose':
+        [392, 330, 262].forEach((freq, i) => tone(freq, 0.26, 'sine', 0.045, i * 0.12));
+        break;
+      default:
+        break;
+    }
+  }
+
+  /* ---------------- confetti ---------------- */
+
+  const confetti = { ctx: null, particles: [], raf: null, dpr: 1 };
+
+  function initConfetti() {
+    confetti.ctx = el.confetti.getContext('2d');
+    resizeConfetti();
+    window.addEventListener('resize', resizeConfetti);
+  }
+
+  function resizeConfetti() {
+    confetti.dpr = Math.min(2, window.devicePixelRatio || 1);
+    el.confetti.width = Math.floor(window.innerWidth * confetti.dpr);
+    el.confetti.height = Math.floor(window.innerHeight * confetti.dpr);
+    el.confetti.style.width = `${window.innerWidth}px`;
+    el.confetti.style.height = `${window.innerHeight}px`;
+  }
+
+  function burstConfetti(count = 120) {
+    if (!confetti.ctx) return;
+    const colors = ['#f5c451', '#8b5cf6', '#2dd4a7', '#ff8ea4', '#fff3cf'];
+    for (let i = 0; i < count; i += 1) {
+      confetti.particles.push({
+        x: window.innerWidth / 2 + (Math.random() - 0.5) * 120,
+        y: window.innerHeight * 0.35,
+        vx: (Math.random() - 0.5) * 11,
+        vy: -Math.random() * 9 - 2,
+        size: 3 + Math.random() * 5,
+        rot: Math.random() * Math.PI,
+        vr: (Math.random() - 0.5) * 0.25,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        life: 0,
+      });
+    }
+    if (!confetti.raf) confetti.raf = requestAnimationFrame(confettiTick);
+  }
+
+  function confettiTick() {
+    const ctx = confetti.ctx;
+    const w = el.confetti.width;
+    const h = el.confetti.height;
+    ctx.clearRect(0, 0, w, h);
+    const dpr = confetti.dpr;
+    confetti.particles = confetti.particles.filter((p) => p.life < 220 && p.y < window.innerHeight + 40);
+    for (const p of confetti.particles) {
+      p.life += 1;
+      p.vy += 0.24;
+      p.vx *= 0.995;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.rot += p.vr;
+      ctx.save();
+      ctx.translate(p.x * dpr, p.y * dpr);
+      ctx.rotate(p.rot);
+      ctx.globalAlpha = Math.max(0, 1 - p.life / 220);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.size * dpr / 2, -p.size * dpr / 2, p.size * dpr, p.size * dpr * 0.6);
+      ctx.restore();
+    }
+    if (confetti.particles.length) {
+      confetti.raf = requestAnimationFrame(confettiTick);
+    } else {
+      ctx.clearRect(0, 0, w, h);
+      confetti.raf = null;
+    }
+  }
+
+  /* ---------------- MAX ---------------- */
+
+  async function detectMax() {
+    const started = Date.now();
+    while (!window.WebApp && Date.now() - started < 2000) {
+      await sleep(60);
+    }
+    const wa = window.WebApp;
+    if (wa && wa.initData) {
+      S.maxCtx = {
+        initData: wa.initData,
+        unsafe: wa.initDataUnsafe || null,
+        platform: wa.platform || '',
+      };
+    }
+    const query = new URLSearchParams(window.location.search);
+    const fromUnsafe = S.maxCtx && S.maxCtx.unsafe ? S.maxCtx.unsafe.start_param : '';
+    S.startParam = fromUnsafe || query.get('startapp') || query.get('start') || '';
+
+    const unsafeUser = S.maxCtx && S.maxCtx.unsafe ? S.maxCtx.unsafe.user : null;
+    if (unsafeUser && unsafeUser.id) {
+      S.pendingUser = {
+        id: unsafeUser.id,
+        first_name: unsafeUser.first_name || '',
+        last_name: unsafeUser.last_name || '',
+        username: unsafeUser.username || '',
+        photo_url: unsafeUser.photo_url || '',
+      };
+    }
+    if (wa && wa.BackButton && S.maxCtx) {
+      wa.BackButton.onClick(() => {
+        if (S.screen === 'game') openLeave();
+        else if (S.screen !== 'home') showScreen('home');
+      });
+    }
+  }
+
+  function devIdentity() {
+    let slot = '';
+    try {
+      slot = (new URLSearchParams(window.location.search).get('as') || '').replace(/[^\w-]/g, '').slice(0, 8);
+    } catch (err) {
+      slot = '';
+    }
+    const key = slot ? `durak.dev.identity.${slot}` : 'durak.dev.identity';
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.id) return parsed;
+      }
+    } catch (err) {
+      /* ignore */
+    }
+    const id = 800000 + Math.floor(Math.random() * 190000);
+    const names = ['Гость', 'Картёжник', 'Тестер', 'Игрок', 'Шулер'];
+    const user = {
+      id,
+      name: `${names[Math.floor(Math.random() * names.length)]} ${id % 1000}`,
+      avatar: '',
+    };
+    try {
+      localStorage.setItem(key, JSON.stringify(user));
+    } catch (err) {
+      /* ignore */
+    }
+    return user;
+  }
+
+  function buildLink(param) {
+    const base = S.config.botLink || `${window.location.origin}${window.location.pathname}`;
+    try {
+      const url = new URL(base, window.location.href);
+      url.searchParams.set('startapp', param);
+      return url.toString();
+    } catch (err) {
+      return `${base}?startapp=${encodeURIComponent(param)}`;
+    }
+  }
+
+  async function shareContent(text, link) {
+    const wa = S.maxCtx ? window.WebApp : null;
+    if (wa && typeof wa.shareMaxContent === 'function') {
+      try {
+        const result = await wa.shareMaxContent({ text, link });
+        if (result && result.status === 'shared') return true;
+        if (result && result.status === 'cancelled') return false;
+      } catch (err) {
+        /* fall through */
+      }
+    }
+    if (wa && typeof wa.shareContent === 'function') {
+      try {
+        const result = await wa.shareContent({ text, link });
+        if (result && result.status === 'shared') return true;
+        if (result && result.status === 'cancelled') return false;
+      } catch (err) {
+        /* fall through */
+      }
+    }
+    if (navigator.share) {
+      try {
+        await navigator.share({ text, url: link });
+        return true;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return false;
+      }
+    }
+    await copyText(link);
+    toast('Ссылка скопирована', 'good');
+    return true;
+  }
+
+  function updateMaxUi() {
+    if (!S.maxCtx) return;
+    const wa = window.WebApp;
+    if (!wa) return;
+    if (wa.BackButton) {
+      if (S.screen === 'home') wa.BackButton.hide();
+      else wa.BackButton.show();
+    }
+    const inGame = S.screen === 'game' && S.room && S.room.status !== 'over';
+    if (inGame && wa.enableClosingConfirmation) wa.enableClosingConfirmation();
+    if (!inGame && wa.disableClosingConfirmation) wa.disableClosingConfirmation();
+  }
+
+  /* ---------------- ws ---------------- */
+
+  function wsSend(payload) {
+    if (!S.ws || S.ws.readyState !== WebSocket.OPEN) return false;
+    S.ws.send(JSON.stringify(payload));
+    return true;
+  }
+
+  function connect() {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let ws;
+    try {
+      ws = new WebSocket(`${proto}//${window.location.host}`);
+    } catch (err) {
+      scheduleReconnect();
+      return;
+    }
+    S.ws = ws;
+
+    ws.addEventListener('open', () => {
+      if (S.ws !== ws) {
+        try {
+          ws.close();
+        } catch (err) {
+          /* ignore */
+        }
+        return;
+      }
+      S.connected = true;
+      S.reconnect = 0;
+      sendAuth();
+    });
+
+    ws.addEventListener('message', (event) => {
+      if (S.ws !== ws) return;
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch (err) {
+        return;
+      }
+      handleMessage(msg);
+    });
+
+    ws.addEventListener('close', (ev) => {
+      if (S.ws !== ws) return;
+      S.connected = false;
+      S.authed = false;
+      if (ev.code === 4001) {
+        S.replaced = true;
+        toast('Игра открыта в другой вкладке или на другом устройстве', 'info');
+        return;
+      }
+      if (!S.room) setSplash(true, 'Переподключаемся…');
+      else toast('Связь с сервером потеряна, переподключаемся…', 'info');
+      scheduleReconnect();
+    });
+
+    ws.addEventListener('error', (ev) => {
+      if (S.ws !== ws) return;
+      try {
+        ws.close();
+      } catch (err) {
+        /* ignore */
+      }
+    });
+  }
+
+  function scheduleReconnect() {
+    if (S.reconnectTimer) return;
+    S.reconnect += 1;
+    const delay = Math.min(8000, 600 * 1.7 ** Math.min(S.reconnect, 6));
+    S.reconnectTimer = setTimeout(() => {
+      S.reconnectTimer = null;
+      if (!S.connected && !S.replaced) connect();
+    }, delay);
+  }
+
+  function sendAuth() {
+    const user = S.pendingUser || devIdentity();
+    wsSend({
+      t: 'auth',
+      initData: S.maxCtx ? S.maxCtx.initData : '',
+      user,
+      startParam: S.startParam,
+    });
+  }
+
+  function setSplash(visible, hint) {
+    if (hint) el.splashHint.textContent = hint;
+    el.splash.classList.toggle('is-hidden', !visible);
+    el.btnRetry.hidden = true;
+  }
+
+  function handleMessage(msg) {
+    switch (msg.t) {
+      case 'auth_ok':
+        onAuth(msg);
+        break;
+      case 'auth_error':
+        el.splashHint.textContent = msg.message || 'Не удалось войти';
+        el.btnRetry.hidden = false;
+        el.splash.classList.remove('is-hidden');
+        break;
+      case 'profile':
+        applyProfile(msg);
+        break;
+      case 'room':
+        onRoom(msg.room);
+        break;
+      case 'queue':
+        onQueue(msg);
+        break;
+      case 'room_created':
+        showWaitRoom(msg.code);
+        break;
+      case 'board':
+        S.boards[msg.period] = msg;
+        S.board = msg;
+        renderBoard();
+        renderMiniBoard();
+        break;
+      case 'no_room':
+        if (S.room) {
+          S.room = null;
+          S.resultKey = null;
+          S.lastMoves = -1;
+          el.resultModal.hidden = true;
+          if (S.screen === 'game') showScreen('home');
+        }
+        break;
+      case 'toast':
+        toast(msg.text, msg.kind);
+        if (msg.kind === 'good') playSound('coin');
+        break;
+      case 'online':
+        S.online = msg.count;
+        if (el.onlineCount) el.onlineCount.textContent = String(S.online);
+        break;
+      case 'emote':
+        showEmoteBubble(msg.text);
+        break;
+      default:
+        break;
+    }
+  }
+
+  function applyProfile(msg) {
+    if (msg.profile) S.profile = msg.profile;
+    if (msg.achievements) S.achievements = msg.achievements;
+    if (msg.backs) S.backs = msg.backs;
+    if (typeof msg.online === 'number') S.online = msg.online;
+    if (msg.profile) {
+      S.config = S.config || {};
+      renderChrome();
+      if (S.screen === 'home') renderHome();
+      if (S.screen === 'profile') renderProfile();
+      if (S.screen === 'invite') renderInvite();
+    }
+  }
+
+  function onAuth(msg) {
+    S.authed = true;
+    S.replaced = false;
+    S.profile = msg.profile;
+    S.achievements = msg.achievements || [];
+    S.backs = msg.backs || [];
+    S.config = msg.config || { botLink: '', demo: true };
+    S.online = msg.online || 0;
+    S.demo = Boolean(S.config.demo);
+
+    setSplash(false);
+    renderChrome();
+    renderHome();
+    showScreen(S.room ? 'game' : 'home', { silent: true });
+    requestBoard('all');
+    setTimeout(() => el.splash.classList.add('is-hidden'), 40);
+    updateMaxUi();
+  }
+
+  /* ---------------- screens ---------------- */
+
+  function showScreen(name, opts = {}) {
+    if (!opts.silent) playSound('click');
+    S.screen = name;
+    $$('.screen').forEach((node) => {
+      node.classList.toggle('is-active', node.dataset.screen === name);
+      if (node.dataset.screen === name) node.scrollTop = 0;
+    });
+    $$('.tab').forEach((node) => node.classList.toggle('is-active', node.dataset.go === name));
+    el.app.classList.toggle('is-playing', name === 'game');
+    if (name === 'board') requestBoard(S.boardPeriod);
+    if (name === 'home') {
+      renderHome();
+      if (!S.boards.all) requestBoard('all');
+    }
+    if (name === 'profile') renderProfile();
+    if (name === 'invite') renderInvite();
+    updateMaxUi();
+  }
+
+  function requestBoard(period) {
+    const p = period || S.boardPeriod || 'all';
+    wsSend({ t: 'board', period: p });
+  }
+
+  /* ---------------- chrome / home ---------------- */
+
+  function renderChrome() {
+    const profile = S.profile;
+    if (!profile) return;
+    el.coinsValue.textContent = String(profile.coins || 0);
+    setAvatar(el.topAvatar, profile);
+    setAvatar(el.homeAvatar, profile);
+    setAvatar(el.profAvatar, profile);
+  }
+
+  function renderHome() {
+    const p = S.profile;
+    if (!p) return;
+    el.homeName.textContent = p.name;
+    el.homeRank.textContent = String(p.rating);
+    el.homeStreak.textContent = String(p.streak);
+    el.streakBadge.textContent = String(p.streak);
+    el.streakBadge.style.opacity = p.streak > 0 ? '1' : '0.45';
+    el.onlineCount.textContent = String(S.online || 0);
+    el.coinsValue.textContent = String(p.coins || 0);
+
+    const available = !p.daily || p.daily.last !== todayUtc();
+    el.dailyCard.classList.toggle('is-done', !available);
+    el.dailyCta.textContent = available ? 'Забрать' : 'Готово';
+    const nextStreak = available
+      ? (p.daily && p.daily.last === yesterdayUtc() ? p.daily.streak + 1 : 1)
+      : p.daily.streak;
+    el.dailyHint.textContent = available
+      ? `Бонус за вход: +${20 + Math.min(7, Math.max(1, nextStreak)) * 5} монет`
+      : `Серия ${p.daily.streak} ${plural(p.daily.streak, 'день', 'дня', 'дней')} · завтра снова`;
+
+    renderMiniBoard();
+  }
+
+  function yesterdayUtc() {
+    return new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  }
+
+  function renderMiniBoard() {
+    if (!el.miniBoard) return;
+    const list = S.boards.all && S.boards.all.top ? S.boards.all.top.slice(0, 3) : [];
+    if (!list.length) {
+      el.miniBoard.innerHTML = '<div class="board-empty">Рейтинг появится после первых матчей</div>';
+      return;
+    }
+    el.miniBoard.innerHTML = list.map((row) => `
+      <div class="mini-row">
+        <span class="mini-row__rank ${row.rank === 1 ? 'top1' : ''}">${row.rank}</span>
+        <span class="avatar avatar--sm" data-avatar="${esc(row.uid)}"></span>
+        <span class="mini-row__name">${esc(row.name)}</span>
+        <span class="mini-row__meta"><b>${row.rating}</b></span>
+      </div>
+    `).join('');
+    list.forEach((row) => {
+      const node = el.miniBoard.querySelector(`[data-avatar="${cssEscape(row.uid)}"]`);
+      if (node) setAvatar(node, row);
+    });
+  }
+
+  function cssEscape(value) {
+    if (window.CSS && CSS.escape) return CSS.escape(value);
+    return String(value).replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+  }
+
+  /* ---------------- board ---------------- */
+
+  function renderBoard() {
+    if (!el.boardList) return;
+    const data = S.boards[S.boardPeriod] || S.board;
+    if (!data) return;
+    const list = data.top || [];
+    if (!list.length) {
+      el.boardList.innerHTML = '<div class="board-empty">Пока пусто. Сыграйте первый матч — и попадёте в таблицу.</div>';
+      return;
+    }
+    el.boardList.innerHTML = list.map((row) => {
+      const rankClass = row.rank === 1 ? 'board-rank--1' : row.rank === 2 ? 'board-rank--2' : row.rank === 3 ? 'board-rank--3' : '';
+      const sub = data.period === 'week'
+        ? `${row.weeklyWins} ${plural(row.weeklyWins, 'победа', 'победы', 'побед')} за неделю`
+        : `${row.wins} ${plural(row.wins, 'победа', 'победы', 'побед')}`;
+      return `
+        <div class="board-row ${row.me ? 'board-row--me' : ''}">
+          <span class="board-rank ${rankClass}">${row.rank}</span>
+          <span class="avatar avatar--sm" data-avatar="${esc(row.uid)}"></span>
+          <span class="board-row__name">${esc(row.name)}<span class="board-row__sub">${esc(sub)}</span></span>
+          <span class="board-row__rating">${row.rating}<small>рейтинг</small></span>
+        </div>
+      `;
+    }).join('');
+    for (const row of list) {
+      const node = el.boardList.querySelector(`[data-avatar="${cssEscape(row.uid)}"]`);
+      if (node) setAvatar(node, row);
+    }
+    $$('.seg', el.boardTabs).forEach((tab) => {
+      tab.classList.toggle('is-active', tab.dataset.period === data.period);
+    });
+  }
+
+  /* ---------------- profile ---------------- */
+
+  function renderProfile() {
+    const p = S.profile;
+    if (!p) return;
+    setAvatar(el.profAvatar, p);
+    el.profName.textContent = p.name;
+    el.profSub.textContent = `${S.config.demo ? 'Демо' : 'MAX'} · рейтинг ${p.rating}`;
+    el.profStats.innerHTML = `
+      <div class="stat"><b class="gold">${p.rating}</b><span>рейтинг</span></div>
+      <div class="stat"><b>${p.wins}</b><span>победы</span></div>
+      <div class="stat"><b>${p.games}</b><span>матчи</span></div>
+      <div class="stat"><b>${p.bestStreak}</b><span>серия</span></div>
+    `;
+
+    const unlocked = new Set(p.achievements || []);
+    el.achGrid.innerHTML = (S.achievements || []).map((a) => `
+      <div class="ach ${unlocked.has(a.id) ? '' : 'is-locked'}">
+        <span class="ach__icon">${esc(a.icon)}</span>
+        <span class="ach__title">${esc(a.title)}</span>
+        <span class="ach__hint">${esc(a.hint)}</span>
+      </div>
+    `).join('');
+    el.achCount.textContent = `${unlocked.size} / ${(S.achievements || []).length}`;
+    el.coinsLabel.textContent = `${p.coins} ${plural(p.coins, 'монета', 'монеты', 'монет')}`;
+
+    el.backsGrid.innerHTML = (S.backs || []).map((b) => {
+      const owned = b.owned;
+      const selected = p.back === b.id;
+      const price = !owned ? `<span class="back-card__price">${b.price}</span>` : '';
+      return `
+        <button class="back-card ${selected ? 'is-selected' : ''} ${owned ? '' : 'is-locked'}"
+          data-back-id="${esc(b.id)}"
+          style="background:linear-gradient(160deg, ${b.colors[0]}, ${b.colors[1]})">
+          <span class="back-card__inner">♠</span>
+          ${price}
+          <span class="back-card__label">${esc(b.title)}</span>
+        </button>
+      `;
+    }).join('');
+
+    el.btnSound.textContent = `Звук: ${S.sound ? 'включён' : 'выключен'}`;
+    el.demoNote.hidden = !S.config.demo;
+    el.friendsCount.textContent = String(p.friends || 0);
+    renderInvite();
+  }
+
+  function renderInvite() {
+    if (!S.profile) return;
+    const link = buildLink(`ref_${S.profile.uid}`);
+    el.inviteLink.textContent = link;
+    el.inviteLink.title = link;
+    el.friendsCount.textContent = String(S.profile.friends || 0);
+  }
+
+  /* ---------------- game render ---------------- */
+
+  function cardMarkup(card, cls = '', tag = 'div') {
+    const red = card.s === 'h' || card.s === 'd';
+    const attrs = tag === 'button' ? ` type="button" data-card="${card.id}"` : '';
+    return `<${tag} class="card ${red ? 'red' : ''} ${cls}"${attrs}>
+      <span class="card__corner"><b>${RANK[card.r]}</b><i>${SUIT[card.s]}</i></span>
+      <span class="card__pip">${SUIT[card.s]}</span>
+      <span class="card__corner card__corner--br"><b>${RANK[card.r]}</b><i>${SUIT[card.s]}</i></span>
+    </${tag}>`;
+  }
+
+  function onRoom(room) {
+    const prev = S.room;
+    S.room = room;
+
+    if (!prev || prev.code !== room.code) {
+      S.seenTable.clear();
+      S.lastMoves = -1;
+      S.targetIndex = null;
+      S.resultKey = null;
+    } else if (!room.game || !prev.game || room.game.moves < prev.game.moves) {
+      S.seenTable.clear();
+      S.lastMoves = -1;
+      S.targetIndex = null;
+    }
+    if (room.status === 'playing' && (!prev || prev.status === 'over')) {
+      S.resultKey = null;
+      el.resultModal.hidden = true;
+    }
+
+    if (room.status === 'waiting') {
+      showWaitRoom(room.code);
+      return;
+    }
+
+    el.waitModal.hidden = true;
+    el.queueModal.hidden = true;
+    showScreen('game', { silent: true });
+    renderGame(room);
+    if (room.status === 'over') maybeShowResult(room);
+    updateMaxUi();
+  }
+
+  function renderGame(room) {
+    const game = room.game;
+    if (!game) return;
+    const me = room.you;
+    const opp = room.players[1 - me] || { name: 'Соперник', rating: 0, connected: true };
+
+    setAvatar(el.oppAvatar, opp);
+    el.oppName.textContent = opp.name;
+    el.oppMeta.textContent = `${opp.rating} · ${game.oppCards} ${plural(game.oppCards, 'карта', 'карты', 'карт')}${opp.bot ? ' · бот' : ''}`;
+    el.oppChip.classList.toggle('is-offline', !opp.connected);
+
+    el.trumpValue.textContent = SUIT[game.trump];
+    el.trumpValue.classList.toggle('red', game.trump === 'h' || game.trump === 'd');
+    el.deckTrump.textContent = SUIT[game.trump];
+
+    renderOppHand(game.oppCards, opp.back);
+    renderDeck(game);
+    renderTable(game, room);
+    renderHand(game, room);
+    renderActions(game);
+    renderTurnNote(game, room, opp);
+
+    if (S.lastMoves >= 0 && game.moves > S.lastMoves) playSound('card');
+    S.lastMoves = game.moves;
+  }
+
+  function renderOppHand(count, back) {
+    const shown = Math.min(count, 7);
+    let html = '';
+    for (let i = 0; i < shown; i += 1) {
+      html += `<span class="mini-back card card--back" data-back="${esc(back || 'classic')}"></span>`;
+    }
+    html += `<span class="opp-hand__count">${count} ${plural(count, 'карта', 'карты', 'карт')}</span>`;
+    el.oppHand.innerHTML = html;
+  }
+
+  function renderDeck(game) {
+    el.deckCount.textContent = String(game.deck);
+    el.deck.classList.toggle('is-empty', game.deck === 0);
+    el.discard.textContent = String(game.discard);
+  }
+
+  function renderTable(game, room) {
+    if (!game.table.length) {
+      el.table.innerHTML = '';
+      return;
+    }
+    const myTurn = game.turn === room.you;
+    const pieces = [];
+    for (let index = 0; index < game.table.length; index += 1) {
+      const row = game.table[index];
+      const isNewAttack = !S.seenTable.has(row.a.id);
+      const isNewDefense = row.d && !S.seenTable.has(row.d.id);
+      const target = myTurn && game.phase === 'defend' && !row.d && S.targetIndex === index;
+      const clickable = myTurn && game.phase === 'defend' && !row.d;
+      pieces.push(`
+        <div class="pair ${target ? 'is-target' : ''} ${clickable ? 'is-clickable' : ''}" data-index="${index}">
+          ${cardMarkup(row.a, `card--attack ${isNewAttack ? 'card--enter' : ''}`)}
+          ${row.d ? cardMarkup(row.d, `card--def ${isNewDefense ? 'card--slam' : ''}`) : ''}
+        </div>
+      `);
+      S.seenTable.add(row.a.id);
+      if (row.d) S.seenTable.add(row.d.id);
+    }
+    el.table.innerHTML = pieces.join('');
+  }
+
+  function renderHand(game, room) {
+    const hand = game.hand || [];
+    if (!hand.length) {
+      el.hand.innerHTML = '<div class="hand__empty">Карт нет</div>';
+      return;
+    }
+    const myTurn = game.turn === room.you;
+    const playable = new Set(game.can ? game.can.play : []);
+    const beatable = new Set((game.can && game.can.beat ? game.can.beat : []).map((pair) => pair.cardId));
+
+    const width = el.hand.clientWidth || window.innerWidth - 24;
+    const styles = getComputedStyle(el.hand);
+    const cardWidth = parseFloat(styles.getPropertyValue('--cw')) || 60;
+    const n = hand.length;
+    const step = n > 1 ? Math.min(cardWidth * 0.74, (width - cardWidth - 10) / (n - 1)) : 0;
+    const overlap = step - cardWidth;
+
+    const html = hand.map((card, index) => {
+      const t = n === 1 ? 0 : (index / (n - 1) - 0.5) * 2;
+      const rot = t * Math.min(14, 2 + n * 1.25);
+      const dy = Math.abs(t) * Math.min(12, n * 1.3);
+      const canPlay = myTurn && (game.phase === 'defend' ? beatable.has(card.id) : playable.has(card.id));
+      const dim = myTurn && !canPlay;
+      const margin = index === 0 ? 0 : overlap;
+      return `
+        <div class="slot" style="--rot:${rot.toFixed(2)}deg;--dy:${dy.toFixed(2)}px;margin-left:${margin.toFixed(1)}px">
+          ${cardMarkup(card, `${canPlay ? 'is-playable' : ''} ${dim ? 'is-disabled' : ''}`, 'button')}
+        </div>
+      `;
+    }).join('');
+
+    el.hand.innerHTML = html;
+  }
+
+  function renderActions(game) {
+    const can = game.can || {};
+    const buttons = [];
+    if (can.pass) buttons.push('<button class="act act--gold" data-act="pass">Бито</button>');
+    if (can.take) buttons.push('<button class="act act--danger" data-act="take">Взять</button>');
+    if (can.done) buttons.push('<button class="act act--gold" data-act="done">Готово</button>');
+    el.actions.innerHTML = buttons.join('');
+  }
+
+  function renderTurnNote(game, room, opp) {
+    const me = room.you;
+    const myTurn = game.turn === me;
+    el.turnNote.classList.toggle('turn-note--mine', myTurn && !game.over);
+    if (game.over) {
+      el.turnNote.textContent = 'Игра завершена';
+      return;
+    }
+    if (!opp.connected) {
+      el.turnNote.textContent = 'Соперник переподключается…';
+      return;
+    }
+    if (!myTurn) {
+      el.turnNote.innerHTML = opp.bot ? 'Бот думает…' : `<b>${esc(opp.name)}</b> думает…`;
+      return;
+    }
+    if (game.phase === 'attack') {
+      el.turnNote.innerHTML = game.table.length
+        ? '<b>Ваш ход</b> · подкиньте карту или жмите «Бито»'
+        : '<b>Ваш ход</b> · атакуйте';
+    } else if (game.phase === 'defend') {
+      el.turnNote.innerHTML = '<b>Отражайтесь</b> · выберите карту или «Взять»';
+    } else if (game.phase === 'take') {
+      el.turnNote.innerHTML = '<b>Ваш ход</b> · можно подкинуть или «Готово»';
+    }
+    if (myTurn && room.turnDeadline) {
+      el.turnNote.insertAdjacentHTML('beforeend', ' <span class="turn-timer" id="turnTimer">—</span>');
+      updateTurnTimer();
+    }
+  }
+
+  function updateTurnTimer() {
+    const node = document.getElementById('turnTimer');
+    if (!node) return;
+    const room = S.room;
+    if (!room || !room.turnDeadline || !room.game || room.game.over) {
+      node.textContent = '—';
+      return;
+    }
+    const left = Math.max(0, Math.ceil((room.turnDeadline - Date.now()) / 1000));
+    node.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    node.classList.toggle('is-low', left <= 15);
+  }
+
+  function openLeave() {
+    if (!S.room) {
+      showScreen('home');
+      return;
+    }
+    if (S.room.status === 'playing') {
+      el.leaveText.textContent = 'Партия будет засчитана как поражение.';
+    } else {
+      el.leaveText.textContent = 'Вы вернётесь на главный экран.';
+    }
+    el.leaveModal.hidden = false;
+  }
+
+  /* ---------------- result ---------------- */
+
+  function maybeShowResult(room) {
+    const result = room.result;
+    if (!result) return;
+    const key = `${room.code}:${result.finishedAt || `${result.winner}:${result.draw}`}`;
+    if (S.resultKey === key) return;
+    S.resultKey = key;
+
+    const me = room.you;
+    const win = !result.draw && result.winner === me;
+    const draw = Boolean(result.draw);
+    const delta = result.deltas ? result.deltas[me] || 0 : 0;
+    const coins = result.coins ? result.coins[me] || 0 : 0;
+    const opp = room.players[1 - me] || { name: 'Соперник' };
+
+    el.resultBadge.classList.toggle('is-loss', !win && !draw);
+    el.resultBadge.textContent = draw ? '=' : win ? '♠' : '♦';
+
+    if (draw) {
+      el.resultTitle.textContent = 'Ничья';
+      el.resultSub.textContent = 'Оба вышли из игры одновременно.';
+    } else if (win) {
+      el.resultTitle.textContent = result.forfeit ? 'Соперник вышел' : 'Победа';
+      el.resultSub.textContent = result.forfeit
+        ? 'Партия завершена досрочно. Победа за вами.'
+        : `${opp.name} остался в дураках.`;
+    } else {
+      el.resultTitle.textContent = result.forfeit ? 'Вы вышли' : 'Поражение';
+      el.resultSub.textContent = result.forfeit
+        ? 'Партия завершена досрочно.'
+        : 'Вы остались в дураках. Реванш?';
+    }
+
+    if (!result.ranked) {
+      el.resultSub.textContent = 'Тренировка с ботом. Рейтинг не изменился.';
+    }
+
+    const stats = [];
+    if (result.ranked) {
+      const sign = delta > 0 ? `+${delta}` : String(delta);
+      stats.push(`<div class="result__stat"><b class="${delta < 0 ? 'negative' : ''}">${sign}</b><span>рейтинг</span></div>`);
+    } else {
+      stats.push('<div class="result__stat"><b>—</b><span>рейтинг</span></div>');
+    }
+    stats.push(`<div class="result__stat"><b>+${coins}</b><span>монет</span></div>`);
+
+    const unlocked = result.unlocked && result.unlocked[me] ? result.unlocked[me] : [];
+    if (unlocked.length) {
+      const titles = unlocked.map((id) => {
+        const ach = (S.achievements || []).find((a) => a.id === id);
+        return ach ? ach.title : id;
+      });
+      stats.push(`<div class="result__ach">Достижение: ${esc(titles.join(', '))}</div>`);
+    }
+
+    el.resultStats.innerHTML = stats.join('');
+    el.resultModal.hidden = false;
+
+    if (win) {
+      playSound('win');
+      burstConfetti(150);
+      if (navigator.vibrate) navigator.vibrate([12, 40, 18]);
+    } else if (!draw) {
+      playSound('lose');
+    }
+    if (!result.ranked) playSound('click');
+  }
+
+  /* ---------------- queue / wait ---------------- */
+
+  function onQueue(msg) {
+    S.queue = msg.status;
+    if (msg.status === 'searching') {
+      el.queueModal.hidden = false;
+      el.queueTitle.textContent = 'Ищем соперника';
+      el.queueSub.textContent = 'Обычно это занимает несколько секунд';
+      el.btnQueueBot.hidden = true;
+      el.btnCancelQueue.hidden = false;
+    } else if (msg.status === 'empty') {
+      el.queueModal.hidden = false;
+      el.queueTitle.textContent = 'Пока никого';
+      el.queueSub.textContent = 'Можно подождать или размяться с ботом.';
+      el.btnQueueBot.hidden = false;
+      el.btnCancelQueue.hidden = true;
+    } else if (msg.status === 'matched' || msg.status === 'canceled') {
+      el.queueModal.hidden = true;
+    }
+  }
+
+  function showWaitRoom(code) {
+    el.roomCode.textContent = code;
+    el.waitModal.hidden = false;
+    el.queueModal.hidden = true;
+    el.resultModal.hidden = true;
+    S.pendingRoomCode = code;
+  }
+
+  /* ---------------- emotes ---------------- */
+
+  function showEmoteBubble(text) {
+    const bubble = document.createElement('div');
+    bubble.className = 'emote-bubble';
+    bubble.textContent = text;
+    document.body.appendChild(bubble);
+    setTimeout(() => {
+      bubble.style.transition = 'opacity .25s, transform .25s';
+      bubble.style.opacity = '0';
+      bubble.style.transform = 'translateY(-6px)';
+      setTimeout(() => bubble.remove(), 280);
+    }, 2800);
+  }
+
+  /* ---------------- actions ---------------- */
+
+  function sendAction(action) {
+    if (!S.room || !S.room.game) return;
+    wsSend({ t: 'action', a: action });
+    if (navigator.vibrate) navigator.vibrate(8);
+  }
+
+  function nudge(node) {
+    if (!node || !node.animate) return;
+    node.animate([
+      { transform: 'translateX(0)' },
+      { transform: 'translateX(-4px)' },
+      { transform: 'translateX(4px)' },
+      { transform: 'translateX(0)' },
+    ], { duration: 180 });
+    playSound('click');
+  }
+
+  function handleHandClick(event) {
+    const cardNode = event.target.closest('[data-card]');
+    if (!cardNode) return;
+    const game = S.room && S.room.game;
+    if (!game || game.over) return;
+    const me = S.room.you;
+    if (game.turn !== me) {
+      nudge(cardNode);
+      return;
+    }
+    const id = cardNode.dataset.card;
+    if (game.phase === 'defend') {
+      const options = (game.can.beat || []).filter((pair) => pair.cardId === id);
+      if (!options.length) {
+        nudge(cardNode);
+        return;
+      }
+      const chosen = options.find((pair) => pair.index === S.targetIndex) || options[0];
+      S.targetIndex = null;
+      playSound('beat');
+      sendAction({ type: 'beat', cardId: id, index: chosen.index });
+      return;
+    }
+    if (!(game.can.play || []).includes(id)) {
+      nudge(cardNode);
+      return;
+    }
+    playSound('card');
+    sendAction({ type: 'play', cardId: id });
+  }
+
+  function handleTableClick(event) {
+    const pair = event.target.closest('.pair');
+    if (!pair) return;
+    const game = S.room && S.room.game;
+    if (!game || game.over) return;
+    if (game.turn !== S.room.you || game.phase !== 'defend') return;
+    const index = Number(pair.dataset.index);
+    const row = game.table[index];
+    if (!row || row.d) return;
+    S.targetIndex = S.targetIndex === index ? null : index;
+    renderTable(game, S.room);
+    playSound('click');
+  }
+
+  /* ---------------- modals / nav ---------------- */
+
+  function hideModals() {
+    [el.queueModal, el.waitModal, el.resultModal, el.leaveModal, el.friendModal, el.emoteSheet].forEach((node) => {
+      if (node) node.hidden = true;
+    });
+  }
+
+  function goHome() {
+    if (S.room && S.room.status === 'playing') {
+      openLeave();
+      return;
+    }
+    if (S.room) {
+      wsSend({ t: 'leave_room' });
+      S.room = null;
+      S.resultKey = null;
+      S.lastMoves = -1;
+    }
+    hideModals();
+    showScreen('home');
+  }
+
+  /* ---------------- wiring ---------------- */
+
+  function bindEvents() {
+    document.addEventListener('pointerdown', () => audio(), { once: true });
+
+    $('#btnPlay').addEventListener('click', () => {
+      if (S.room) return;
+      playSound('click');
+      el.queueModal.hidden = false;
+      el.queueTitle.textContent = 'Ищем соперника';
+      el.queueSub.textContent = 'Обычно это занимает несколько секунд';
+      el.btnQueueBot.hidden = true;
+      el.btnCancelQueue.hidden = false;
+      wsSend({ t: 'queue' });
+    });
+
+    $('#btnBot').addEventListener('click', () => {
+      playSound('click');
+      wsSend({ t: 'play_bot' });
+    });
+
+    $('#btnFriend').addEventListener('click', () => {
+      playSound('click');
+      $('#joinCode').value = '';
+      el.friendModal.hidden = false;
+    });
+
+    $('#btnCreateRoom').addEventListener('click', () => {
+      el.friendModal.hidden = true;
+      wsSend({ t: 'create_room' });
+    });
+
+    $('#btnJoinCode').addEventListener('click', () => {
+      const code = ($('#joinCode').value || '').trim().toUpperCase();
+      if (!code) {
+        toast('Введите код комнаты', 'bad');
+        return;
+      }
+      el.friendModal.hidden = true;
+      wsSend({ t: 'join_room', code });
+    });
+
+    $('#joinCode').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') $('#btnJoinCode').click();
+    });
+
+    $('#btnFriendCancel').addEventListener('click', () => {
+      el.friendModal.hidden = true;
+    });
+
+    $('#dailyCard').addEventListener('click', () => {
+      if (!S.profile) return;
+      if (S.profile.daily && S.profile.daily.last === todayUtc()) {
+        toast('Сегодняшний бонус уже получен', 'info');
+        return;
+      }
+      wsSend({ t: 'daily' });
+    });
+
+    $('#btnInvite').addEventListener('click', () => showScreen('invite'));
+
+    $('#btnShareInvite').addEventListener('click', () => {
+      if (!S.profile) return;
+      const link = buildLink(`ref_${S.profile.uid}`);
+      shareContent('Играем в «Дурака» в MAX. Заходи по ссылке — тебе +100 монет на старт.', link);
+    });
+
+    $('#btnCopyInvite').addEventListener('click', async () => {
+      if (!S.profile) return;
+      await copyText(buildLink(`ref_${S.profile.uid}`));
+      toast('Ссылка скопирована', 'good');
+    });
+
+    $('#btnWaitShare').addEventListener('click', () => {
+      const code = S.pendingRoomCode || (S.room && S.room.code);
+      if (!code) return;
+      const link = buildLink(`d_${code}`);
+      shareContent('Садись за стол — «Дурак» в MAX. Комната уже открыта.', link);
+    });
+
+    $('#btnWaitCopy').addEventListener('click', async () => {
+      const code = S.pendingRoomCode || (S.room && S.room.code);
+      if (!code) return;
+      await copyText(code);
+      toast(`Код ${code} скопирован`, 'good');
+    });
+
+    $('#btnWaitCancel').addEventListener('click', () => {
+      el.waitModal.hidden = true;
+      S.pendingRoomCode = null;
+      wsSend({ t: 'leave_room' });
+      S.room = null;
+      showScreen('home');
+    });
+
+    $('#btnCancelQueue').addEventListener('click', () => {
+      wsSend({ t: 'cancel_queue' });
+    });
+
+    $('#btnQueueBot').addEventListener('click', () => {
+      el.queueModal.hidden = true;
+      wsSend({ t: 'play_bot' });
+    });
+
+    $('#btnLeaveGame').addEventListener('click', openLeave);
+
+    $('#btnLeaveCancel').addEventListener('click', () => {
+      el.leaveModal.hidden = true;
+    });
+
+    $('#btnLeaveConfirm').addEventListener('click', () => {
+      el.leaveModal.hidden = true;
+      wsSend({ t: 'leave_room' });
+      S.room = null;
+      S.resultKey = null;
+      S.lastMoves = -1;
+      el.resultModal.hidden = true;
+      showScreen('home');
+    });
+
+    $('#btnResultHome').addEventListener('click', () => {
+      el.resultModal.hidden = true;
+      if (S.room) wsSend({ t: 'leave_room' });
+      S.room = null;
+      S.resultKey = null;
+      S.lastMoves = -1;
+      showScreen('home');
+    });
+
+    $('#btnRematch').addEventListener('click', () => {
+      playSound('click');
+      wsSend({ t: 'rematch' });
+      el.resultModal.hidden = true;
+      if (S.room && S.room.mode === 'bot') {
+        /* server restarts instantly and sends room */
+      }
+    });
+
+    $('#btnShareResult').addEventListener('click', () => {
+      if (!S.room || !S.profile) return;
+      const result = S.room.result;
+      const me = S.room.you;
+      const delta = result && result.deltas ? result.deltas[me] || 0 : 0;
+      const win = result && !result.draw && result.winner === me;
+      let text = 'Сыграл партию в «Дурака» в MAX. Реванш?';
+      if (result && result.draw) text = 'Ничья в «Дурака» в MAX. Сыграй со мной!';
+      else if (win) text = `Я обыграл соперника в «Дурака» в MAX. Рейтинг ${delta > 0 ? '+' : ''}${delta}. Сыграй со мной!`;
+      shareContent(text, buildLink(`ref_${S.profile.uid}`));
+    });
+
+    $('#btnSound').addEventListener('click', () => {
+      S.sound = !S.sound;
+      try {
+        localStorage.setItem('durak.sound', S.sound ? '1' : '0');
+      } catch (err) {
+        /* ignore */
+      }
+      el.btnSound.textContent = `Звук: ${S.sound ? 'включён' : 'выключен'}`;
+      if (S.sound) playSound('click');
+    });
+
+    $('#btnEmote').addEventListener('click', () => {
+      el.emoteSheet.hidden = false;
+    });
+
+    $('#btnEmoteClose').addEventListener('click', () => {
+      el.emoteSheet.hidden = true;
+    });
+
+    el.emoteGrid.innerHTML = EMOTES.map((text) => (
+      `<button class="emote-btn" data-emote="${esc(text)}">${esc(text)}</button>`
+    )).join('');
+
+    el.emoteGrid.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-emote]');
+      if (!btn) return;
+      wsSend({ t: 'emote', text: btn.dataset.emote });
+      el.emoteSheet.hidden = true;
+      playSound('click');
+    });
+
+    el.emoteSheet.addEventListener('click', (event) => {
+      if (event.target === el.emoteSheet) el.emoteSheet.hidden = true;
+    });
+
+    el.friendModal.addEventListener('click', (event) => {
+      if (event.target === el.friendModal) el.friendModal.hidden = true;
+    });
+
+    el.leaveModal.addEventListener('click', (event) => {
+      if (event.target === el.leaveModal) el.leaveModal.hidden = true;
+    });
+
+    el.hand.addEventListener('click', handleHandClick);
+    el.table.addEventListener('click', handleTableClick);
+
+    el.actions.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-act]');
+      if (!btn) return;
+      playSound('click');
+      sendAction({ type: btn.dataset.act });
+    });
+
+    document.addEventListener('click', (event) => {
+      const go = event.target.closest('[data-go]');
+      if (go) {
+        const target = go.dataset.go;
+        if (target === 'game' && !S.room) return;
+        showScreen(target);
+        return;
+      }
+      const tab = event.target.closest('.tab');
+      if (tab && tab.dataset.go) showScreen(tab.dataset.go);
+    });
+
+    el.topAvatar.addEventListener('click', () => showScreen('profile'));
+
+    el.boardTabs.addEventListener('click', (event) => {
+      const tab = event.target.closest('[data-period]');
+      if (!tab) return;
+      S.boardPeriod = tab.dataset.period;
+      $$('.seg', el.boardTabs).forEach((node) => node.classList.toggle('is-active', node === tab));
+      requestBoard(S.boardPeriod);
+    });
+
+    el.backsGrid.addEventListener('click', (event) => {
+      const card = event.target.closest('[data-back-id]');
+      if (!card) return;
+      wsSend({ t: 'buy_back', backId: card.dataset.backId });
+      playSound('click');
+    });
+
+    $('#btnRetry').addEventListener('click', () => window.location.reload());
+
+    window.addEventListener('online', () => {
+      if (!S.connected) connect();
+    });
+  }
+
+  /* ---------------- boot ---------------- */
+
+  async function boot() {
+    initConfetti();
+    try {
+      S.sound = localStorage.getItem('durak.sound') !== '0';
+    } catch (err) {
+      S.sound = true;
+    }
+    await detectMax();
+    bindEvents();
+    renderChrome();
+    connect();
+    setInterval(() => {
+      if (S.authed) wsSend({ t: 'ping' });
+    }, 25000);
+    setInterval(() => {
+      if (S.screen === 'game') updateTurnTimer();
+    }, 500);
+  }
+
+  window.addEventListener('error', (e) => console.log('[page error]', e.message, e.filename, e.lineno));
+  window.addEventListener('unhandledrejection', (e) => console.log('[rejection]', String(e.reason)));
+  boot();
+})();

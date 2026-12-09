@@ -1,0 +1,14 @@
+{
+  "name": "durak-max",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Онлайн-«Дурак» как мини-приложение MAX: сервер на Node без зависимостей",
+  "main": "durak-server.js",
+  "scripts": {
+    "start": "node durak-server.js",
+    "test": "node --test test/durak-engine.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

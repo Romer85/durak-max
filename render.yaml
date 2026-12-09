@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: durak-max
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: node durak-server.js
+    envVars:
+      - key: MAX_BOT_TOKEN
+        sync: false
+      - key: MAX_BOT_LINK
+        sync: false
+      - key: DATA_FILE
+        value: /tmp/durak-data.json

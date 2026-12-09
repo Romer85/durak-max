@@ -1,0 +1,296 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#070510">
+  <meta name="description" content="Дурак онлайн — карточная игра для MAX. Быстрый матч, друзья, рейтинг.">
+  <title>Дурак онлайн — MAX</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0820'/%3E%3Cpath d='M32 12c8 7 16 13 16 21a9 9 0 0 1-14 7l-2-2-2 2a9 9 0 0 1-14-7c0-8 8-14 16-21z' fill='%23f5c451'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="durak-styles.css?v=13">
+</head>
+<body>
+  <div class="app" id="app">
+    <div class="bg" aria-hidden="true">
+      <span class="orb orb--violet"></span>
+      <span class="orb orb--teal"></span>
+      <span class="orb orb--gold"></span>
+      <span class="grain"></span>
+    </div>
+
+    <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>
+
+    <header class="topbar" id="topbar">
+      <div class="brand">
+        <span class="brand__mark">♠</span>
+        <span class="brand__name">ДУРАК<em>MAX</em></span>
+      </div>
+      <div class="topbar__right">
+        <div class="coins" id="coinsPill"><span class="coin"></span><b id="coinsValue">0</b></div>
+        <button class="avatar avatar--sm" id="topAvatar" aria-label="Профиль"></button>
+      </div>
+    </header>
+
+    <main class="screens" id="screens">
+      <section class="screen screen--home is-active" data-screen="home">
+        <div class="home">
+          <div class="profile-strip">
+            <div class="avatar avatar--lg" id="homeAvatar"></div>
+            <div class="profile-strip__text">
+              <div class="eyebrow">С возвращением</div>
+              <div class="profile-strip__name" id="homeName">Игрок</div>
+              <div class="profile-strip__meta"><b id="homeRank">1000</b> рейтинг · серия <b id="homeStreak">0</b></div>
+            </div>
+            <div class="streak-badge" id="streakBadge">0</div>
+          </div>
+
+          <div class="hero">
+            <div class="showcase" aria-hidden="true">
+              <div class="showcase__card showcase__card--left"><span class="sc-corner"><b>A</b><i>♠</i></span><span class="sc-pip">♠</span></div>
+              <div class="showcase__card showcase__card--center"><span class="sc-corner"><b>K</b><i class="red">♥</i></span><span class="sc-pip sc-pip--red">♥</span></div>
+              <div class="showcase__card showcase__card--right"><span class="sc-corner"><b>Q</b><i class="red">♦</i></span><span class="sc-pip sc-pip--red">♦</span></div>
+            </div>
+            <h1 class="hero__title">ДУРАК<span>онлайн</span></h1>
+            <p class="hero__sub">Классика на 36 карт. Быстрый матч, друзья и рейтинг.</p>
+          </div>
+
+          <button class="btn btn--primary btn--play" id="btnPlay">
+            <span class="btn__glyph">◆</span>
+            <span class="btn__stack"><b>Найти соперника</b><small>быстрый матч</small></span>
+          </button>
+          <div class="btn-row">
+            <button class="btn btn--glass" id="btnFriend"><b>С другом</b><small>по ссылке</small></button>
+            <button class="btn btn--glass" id="btnBot"><b>С ботом</b><small>тренировка</small></button>
+          </div>
+
+          <button class="daily" id="dailyCard">
+            <span class="daily__icon">7</span>
+            <span class="daily__text"><b>Ежедневный бонус</b><small id="dailyHint">+20 монет за вход</small></span>
+            <span class="daily__cta" id="dailyCta">Забрать</span>
+          </button>
+
+          <div class="pill-row">
+            <div class="pill"><span class="dot dot--live"></span><span id="onlineCount">0</span> онлайн</div>
+            <button class="pill pill--link" id="btnInvite">Пригласить друга</button>
+          </div>
+
+          <div class="section-head">
+            <h2>Топ игроков</h2>
+            <button class="link" data-go="board">Весь рейтинг</button>
+          </div>
+          <div class="mini-board" id="miniBoard">
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen screen--game" data-screen="game">
+        <div class="game">
+          <div class="game-top">
+            <button class="icon-btn" id="btnLeaveGame" aria-label="Выйти из-за стола">←</button>
+            <div class="opp" id="oppChip">
+              <div class="avatar avatar--sm" id="oppAvatar"></div>
+              <div class="opp__text">
+                <b id="oppName">Соперник</b>
+                <span id="oppMeta">1000 · 6 карт</span>
+              </div>
+            </div>
+            <div class="trump-badge" id="trumpBadge">
+              <span>Козырь</span>
+              <b id="trumpValue">—</b>
+            </div>
+          </div>
+
+          <div class="opp-hand" id="oppHand"></div>
+
+          <div class="board">
+            <div class="board__side">
+              <div class="deck" id="deck">
+                <span class="deck__trump" id="deckTrump"></span>
+                <span class="deck__count" id="deckCount">0</span>
+              </div>
+            </div>
+            <div class="table" id="table"></div>
+            <div class="board__side board__side--right">
+              <div class="discard" id="discard">0</div>
+              <div class="discard__label">сброс</div>
+            </div>
+          </div>
+
+          <div class="turn-note" id="turnNote">Соединяемся со столом…</div>
+          <div class="hand" id="hand"></div>
+          <div class="actions" id="actions"></div>
+        </div>
+        <button class="emote-fab" id="btnEmote" aria-label="Эмоции">···</button>
+      </section>
+
+      <section class="screen" data-screen="board">
+        <div class="page">
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Рейтинг</h1>
+              <p class="page-sub">Побеждайте, чтобы подняться выше.</p>
+            </div>
+            <div class="page-emblem">♛</div>
+          </div>
+          <div class="segmented" id="boardTabs">
+            <button class="seg is-active" data-period="all">Всё время</button>
+            <button class="seg" data-period="week">Неделя</button>
+          </div>
+          <div class="board-list" id="boardList">
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen" data-screen="profile">
+        <div class="page">
+          <div class="profile-hero">
+            <div class="avatar avatar--xl" id="profAvatar"></div>
+            <h1 class="profile-hero__name" id="profName">Игрок</h1>
+            <p class="profile-hero__sub" id="profSub">MAX · рейтинг 1000</p>
+            <div class="profile-stats" id="profStats"></div>
+          </div>
+
+          <div class="section-head">
+            <h2>Достижения</h2>
+            <span class="muted" id="achCount">0 / 11</span>
+          </div>
+          <div class="ach-grid" id="achGrid"></div>
+
+          <div class="section-head">
+            <h2>Рубашки</h2>
+            <span class="muted" id="coinsLabel">0 монет</span>
+          </div>
+          <div class="backs" id="backsGrid"></div>
+
+          <button class="btn btn--glass btn--wide" id="btnSound">Звук: включён</button>
+          <p class="demo-note" id="demoNote" hidden>Демо-режим. Внутри MAX имя и аватар подтянутся автоматически.</p>
+        </div>
+      </section>
+
+      <section class="screen" data-screen="invite">
+        <div class="page">
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Пригласи друга</h1>
+              <p class="page-sub">+100 монет вам и другу за первый вход по ссылке.</p>
+            </div>
+            <div class="page-emblem">✦</div>
+          </div>
+
+          <div class="invite-card">
+            <div class="invite-card__glow"></div>
+            <div class="invite-card__friends"><b id="friendsCount">0</b><span>друзей пришло</span></div>
+            <div class="invite-link" id="inviteLink">—</div>
+            <button class="btn btn--primary" id="btnShareInvite">Поделиться ссылкой</button>
+            <button class="btn btn--glass" id="btnCopyInvite">Скопировать</button>
+          </div>
+
+          <div class="steps">
+            <div class="step"><span>1</span><p>Отправьте ссылку другу в MAX.</p></div>
+            <div class="step"><span>2</span><p>Он открывает игру и сразу получает 100 монет.</p></div>
+            <div class="step"><span>3</span><p>Вы получаете 100 монет и засчитываете друга.</p></div>
+          </div>
+
+          <div class="reward-note">
+            <b>За 5 друзей</b>
+            <span>достижение «Амбассадор» и 400 монет сверху</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="tabbar" id="tabbar">
+      <button class="tab is-active" data-go="home">
+        <span class="tab__icon">♠</span><span>Играть</span>
+      </button>
+      <button class="tab" data-go="board">
+        <span class="tab__icon">♛</span><span>Рейтинг</span>
+      </button>
+      <button class="tab" data-go="profile">
+        <span class="tab__icon">◈</span><span>Профиль</span>
+      </button>
+    </nav>
+
+    <div class="modal" id="queueModal" hidden>
+      <div class="modal__card modal__card--queue">
+        <div class="radar"><i></i><span></span><span></span><span></span></div>
+        <h2 id="queueTitle">Ищем соперника</h2>
+        <p id="queueSub">Обычно это занимает несколько секунд</p>
+        <button class="btn btn--glass" id="btnCancelQueue">Отменить</button>
+        <button class="btn btn--primary" id="btnQueueBot" hidden>Сыграть с ботом</button>
+      </div>
+    </div>
+
+    <div class="modal" id="waitModal" hidden>
+      <div class="modal__card">
+        <div class="eyebrow">Комната создана</div>
+        <div class="room-code" id="roomCode">—</div>
+        <p class="modal__text">Отправьте ссылку другу — он сядет за стол автоматически.</p>
+        <button class="btn btn--primary" id="btnWaitShare">Поделиться ссылкой</button>
+        <button class="btn btn--glass" id="btnWaitCopy">Скопировать код</button>
+        <button class="btn btn--ghost" id="btnWaitCancel">Отмена</button>
+      </div>
+    </div>
+
+    <div class="modal" id="friendModal" hidden>
+      <div class="modal__card">
+        <h2>Игра с другом</h2>
+        <p class="modal__text">Создайте комнату и отправьте ссылку или введите код друга.</p>
+        <button class="btn btn--primary" id="btnCreateRoom">Создать комнату</button>
+        <div class="code-input">
+          <input id="joinCode" maxlength="8" placeholder="КОД" autocomplete="off" spellcheck="false" inputmode="text">
+          <button class="btn btn--glass" id="btnJoinCode">Войти</button>
+        </div>
+        <button class="btn btn--ghost" id="btnFriendCancel">Отмена</button>
+      </div>
+    </div>
+
+    <div class="modal" id="resultModal" hidden>
+      <div class="modal__card modal__card--result">
+        <div class="result__badge" id="resultBadge">♠</div>
+        <h2 id="resultTitle">Победа</h2>
+        <p class="modal__text" id="resultSub"></p>
+        <div class="result__stats" id="resultStats"></div>
+        <button class="btn btn--primary" id="btnRematch">Реванш</button>
+        <button class="btn btn--glass" id="btnShareResult">Поделиться результатом</button>
+        <button class="btn btn--ghost" id="btnResultHome">На главную</button>
+      </div>
+    </div>
+
+    <div class="modal" id="leaveModal" hidden>
+      <div class="modal__card">
+        <h2>Выйти из-за стола?</h2>
+        <p class="modal__text" id="leaveText">Партия будет засчитана как поражение.</p>
+        <button class="btn btn--danger" id="btnLeaveConfirm">Выйти</button>
+        <button class="btn btn--glass" id="btnLeaveCancel">Остаться</button>
+      </div>
+    </div>
+
+    <div class="sheet" id="emoteSheet" hidden>
+      <div class="sheet__card">
+        <div class="sheet__head"><h3>Эмоции</h3><button class="icon-btn" id="btnEmoteClose">×</button></div>
+        <div class="emote-grid" id="emoteGrid"></div>
+      </div>
+    </div>
+
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+
+    <div class="splash" id="splash">
+      <div class="splash__logo"><span>♠</span></div>
+      <div class="splash__title">ДУРАК</div>
+      <div class="splash__bar"><i></i></div>
+      <p class="splash__hint" id="splashHint">Подключаемся…</p>
+      <button class="btn btn--glass splash__retry" id="btnRetry" hidden>Повторить</button>
+    </div>
+  </div>
+
+  <script src="https://st.max.ru/js/max-web-app.js" async></script>
+  <script src="durak-app.js?v=11" defer></script>
+</body>
+</html>
