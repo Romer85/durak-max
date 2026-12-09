@@ -1,0 +1,13 @@
+{
+  "name": "durak-max",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  "forwardPorts": [8080],
+  "portsAttributes": {
+    "8080": {
+      "label": "durak-max",
+      "visibility": "public",
+      "onAutoForward": "notify"
+    }
+  },
+  "postStartCommand": "bash -lc 'cd /workspaces/durak-max && (pgrep -f durak-server.js >/dev/null || nohup node durak-server.js >/tmp/durak.log 2>&1 &)'"
+}
