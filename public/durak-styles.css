@@ -2507,3 +2507,129 @@ img {
     transition-duration: 0.01ms !important;
   }
 }
+
+.table-size {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin: 0 0 14px;
+}
+.size-chip {
+  flex: 0 0 auto;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  background: rgba(255, 255, 255, .04);
+  color: rgba(255, 255, 255, .66);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .2px;
+  cursor: pointer;
+  transition: .18s;
+}
+.size-chip.is-active {
+  color: #1a1205;
+  border-color: transparent;
+  background: linear-gradient(180deg, #ffe39a, #f2b64a);
+  box-shadow: 0 6px 18px rgba(242, 182, 74, .3);
+}
+.opp-row {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 4px 0 2px;
+}
+.opp-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px 6px 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, .09);
+  background: rgba(255, 255, 255, .04);
+}
+.opp-chip.is-turn {
+  border-color: rgba(242, 182, 74, .65);
+  box-shadow: 0 0 0 1px rgba(242, 182, 74, .25) inset;
+}
+.opp-chip.is-defender {
+  border-color: rgba(255, 111, 97, .55);
+}
+.opp-chip.is-out {
+  opacity: .45;
+}
+.opp-chip__avatar {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #241a3e;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f2b64a;
+}
+.opp-chip__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.opp-chip__text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  min-width: 0;
+}
+.opp-chip__text b {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 96px;
+}
+.opp-chip__text span {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, .55);
+}
+.opp-chip__role {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: .4px;
+  text-transform: uppercase;
+  color: #f2b64a;
+}
+.modal__text--hint {
+  color: rgba(255, 255, 255, .55);
+  font-size: 13px;
+  min-height: 18px;
+}
+.game.is-multi .game-top {
+  justify-content: space-between;
+  min-height: 52px;
+}
+.game.is-multi .trump-badge {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.game.is-multi .opp-row {
+  gap: 6px;
+  margin-top: 6px;
+}
+.game.is-multi .opp-chip {
+  padding: 4px 9px 4px 4px;
+  gap: 6px;
+}
+.game.is-multi .opp-chip__avatar {
+  width: 24px;
+  height: 24px;
+  flex-basis: 24px;
+}
+.game.is-multi .opp-chip__text b {
+  max-width: 64px;
+  font-size: 11.5px;
+}

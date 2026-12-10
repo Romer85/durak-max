@@ -23,6 +23,7 @@
     screen: 'home',
     room: null,
     queue: null,
+    tableSize: 2,
     board: null,
     boards: {},
     boardPeriod: 'all',
@@ -58,7 +59,10 @@
     oppName: $('#oppName'),
     oppMeta: $('#oppMeta'),
     oppChip: $('#oppChip'),
+    game: document.querySelector('.game'),
     oppHand: $('#oppHand'),
+    oppRow: $('#oppRow'),
+    tableSize: $('#tableSize'),
     trumpValue: $('#trumpValue'),
     deck: $('#deck'),
     deckCount: $('#deckCount'),
@@ -74,6 +78,7 @@
     btnQueueBot: $('#btnQueueBot'),
     waitModal: $('#waitModal'),
     roomCode: $('#roomCode'),
+    waitHint: $('#waitHint'),
     resultModal: $('#resultModal'),
     resultBadge: $('#resultBadge'),
     resultTitle: $('#resultTitle'),
@@ -557,6 +562,7 @@
         onQueue(msg);
         break;
       case 'room_created':
+        if (msg.size) S.tableSize = Number(msg.size) || S.tableSize;
         showWaitRoom(msg.code);
         break;
       case 'board':
@@ -835,7 +841,7 @@
     }
 
     if (room.status === 'waiting') {
-      showWaitRoom(room.code);
+      showWaitRoom(room.code, room);
       return;
     }
 
@@ -847,27 +853,54 @@
     updateMaxUi();
   }
 
+  function initials(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return '?';
+    return parts.slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+  }
+
   function renderGame(room) {
     const game = room.game;
     if (!game) return;
-    const me = room.you;
-    const opp = room.players[1 - me] || { name: 'Соперник', rating: 0, connected: true };
+    const opps = (game.opponents || []).map((o) => ({ ...(room.players[o.idx] || {}), ...o }));
+    const isMulti = opps.length > 1;
+    if (el.game) el.game.classList.toggle('is-multi', isMulti);
 
-    setAvatar(el.oppAvatar, opp);
-    el.oppName.textContent = opp.name;
-    el.oppMeta.textContent = `${opp.rating} · ${game.oppCards} ${plural(game.oppCards, 'карта', 'карты', 'карт')}${opp.bot ? ' · бот' : ''}`;
-    el.oppChip.classList.toggle('is-offline', !opp.connected);
+    if (isMulti) {
+      el.oppChip.hidden = true;
+      el.oppHand.hidden = true;
+      el.oppRow.hidden = false;
+      el.oppRow.innerHTML = opps.map((o) => {
+        const avatar = o.avatar
+          ? `<img src="${esc(o.avatar)}" alt="">`
+          : `<span>${esc(initials(o.name))}</span>`;
+        const role = !o.active ? 'вышел' : o.defender ? 'защищается' : o.attacker ? 'атакует' : '';
+        return `<div class="opp-chip ${game.turn === o.idx ? 'is-turn' : ''} ${o.defender ? 'is-defender' : ''} ${!o.active ? 'is-out' : ''}">
+          <div class="opp-chip__avatar">${avatar}</div>
+          <div class="opp-chip__text"><b>${esc(o.name)}</b><span>${o.cards} ${plural(o.cards, 'карта', 'карты', 'карт')}${role ? ' · ' + role : ''}</span></div>
+        </div>`;
+      }).join('');
+    } else {
+      const opp = opps[0] || { name: 'Соперник', rating: 0, connected: true };
+      el.oppChip.hidden = false;
+      el.oppHand.hidden = false;
+      el.oppRow.hidden = true;
+      setAvatar(el.oppAvatar, opp);
+      el.oppName.textContent = opp.name;
+      el.oppMeta.textContent = `${opp.rating} · ${game.oppCards} ${plural(game.oppCards, 'карта', 'карты', 'карт')}${opp.bot ? ' · бот' : ''}`;
+      el.oppChip.classList.toggle('is-offline', !opp.connected);
+      renderOppHand(game.oppCards, opp.back);
+    }
 
     el.trumpValue.textContent = SUIT[game.trump];
     el.trumpValue.classList.toggle('red', game.trump === 'h' || game.trump === 'd');
     el.deckTrump.textContent = SUIT[game.trump];
 
-    renderOppHand(game.oppCards, opp.back);
     renderDeck(game);
     renderTable(game, room);
     renderHand(game, room);
-    renderActions(game);
-    renderTurnNote(game, room, opp);
+    renderActions(game, room);
+    renderTurnNote(game, room);
 
     if (S.lastMoves >= 0 && game.moves > S.lastMoves) playSound('card');
     S.lastMoves = game.moves;
@@ -948,16 +981,18 @@
     el.hand.innerHTML = html;
   }
 
-  function renderActions(game) {
+  function renderActions(game, room) {
     const can = game.can || {};
     const buttons = [];
-    if (can.pass) buttons.push('<button class="act act--gold" data-act="pass">Бито</button>');
+    if (can.pass) {
+      const label = room && room.you === game.attacker ? 'Бито' : 'Пропустить';
+      buttons.push(`<button class="act act--gold" data-act="pass">${label}</button>`);
+    }
     if (can.take) buttons.push('<button class="act act--danger" data-act="take">Взять</button>');
-    if (can.done) buttons.push('<button class="act act--gold" data-act="done">Готово</button>');
     el.actions.innerHTML = buttons.join('');
   }
 
-  function renderTurnNote(game, room, opp) {
+  function renderTurnNote(game, room) {
     const me = room.you;
     const myTurn = game.turn === me;
     el.turnNote.classList.toggle('turn-note--mine', myTurn && !game.over);
@@ -965,12 +1000,13 @@
       el.turnNote.textContent = 'Игра завершена';
       return;
     }
-    if (!opp.connected) {
-      el.turnNote.textContent = 'Соперник переподключается…';
-      return;
-    }
     if (!myTurn) {
-      el.turnNote.innerHTML = opp.bot ? 'Бот думает…' : `<b>${esc(opp.name)}</b> думает…`;
+      const current = game.turn === null ? null : room.players[game.turn];
+      if (!current) {
+        el.turnNote.textContent = 'Ждём хода…';
+        return;
+      }
+      el.turnNote.innerHTML = current.bot ? 'Бот думает…' : `<b>${esc(current.name)}</b> думает…`;
       return;
     }
     if (game.phase === 'attack') {
@@ -979,8 +1015,6 @@
         : '<b>Ваш ход</b> · атакуйте';
     } else if (game.phase === 'defend') {
       el.turnNote.innerHTML = '<b>Отражайтесь</b> · выберите карту или «Взять»';
-    } else if (game.phase === 'take') {
-      el.turnNote.innerHTML = '<b>Ваш ход</b> · можно подкинуть или «Готово»';
     }
     if (myTurn && room.turnDeadline) {
       el.turnNote.insertAdjacentHTML('beforeend', ' <span class="turn-timer" id="turnTimer">—</span>');
@@ -1026,30 +1060,45 @@
     const me = room.you;
     const win = !result.draw && result.winner === me;
     const draw = Boolean(result.draw);
+    const imDurak = !result.draw && !win && result.durak === me;
     const delta = result.deltas ? result.deltas[me] || 0 : 0;
     const coins = result.coins ? result.coins[me] || 0 : 0;
-    const opp = room.players[1 - me] || { name: 'Соперник' };
+    const others = room.players.filter((_, i) => i !== me);
+    const opp = others[0] || { name: 'Соперник' };
+    const durakMeta = result.durak !== null && result.durak !== undefined ? room.players[result.durak] : null;
+    const durakName = durakMeta ? durakMeta.name : '';
 
     el.resultBadge.classList.toggle('is-loss', !win && !draw);
     el.resultBadge.textContent = draw ? '=' : win ? '♠' : '♦';
 
     if (draw) {
       el.resultTitle.textContent = 'Ничья';
-      el.resultSub.textContent = 'Оба вышли из игры одновременно.';
+      el.resultSub.textContent = 'Все вышли из игры одновременно.';
     } else if (win) {
       el.resultTitle.textContent = result.forfeit ? 'Соперник вышел' : 'Победа';
-      el.resultSub.textContent = result.forfeit
-        ? 'Партия завершена досрочно. Победа за вами.'
-        : `${opp.name} остался в дураках.`;
+      if (room.players.length > 2) {
+        el.resultSub.textContent = result.forfeit
+          ? 'Партия завершена досрочно. Победа за вами.'
+          : `Вы вышли из игры первым. ${durakName} остался в дураках.`;
+      } else {
+        el.resultSub.textContent = result.forfeit
+          ? 'Партия завершена досрочно. Победа за вами.'
+          : `${opp.name} остался в дураках.`;
+      }
+    } else if (imDurak) {
+      el.resultTitle.textContent = 'Вы в дураках';
+      el.resultSub.textContent = 'Вы остались с картами. Реванш?';
     } else {
       el.resultTitle.textContent = result.forfeit ? 'Вы вышли' : 'Поражение';
       el.resultSub.textContent = result.forfeit
         ? 'Партия завершена досрочно.'
-        : 'Вы остались в дураках. Реванш?';
+        : 'Партия завершена. Реванш?';
     }
 
     if (!result.ranked) {
-      el.resultSub.textContent = 'Тренировка с ботом. Рейтинг не изменился.';
+      el.resultSub.textContent = room.players.length > 2
+        ? 'Стол на несколько игроков. Рейтинг не изменился.'
+        : 'Тренировка с ботом. Рейтинг не изменился.';
     }
 
     const stats = [];
@@ -1089,7 +1138,7 @@
     S.queue = msg.status;
     if (msg.status === 'searching') {
       el.queueModal.hidden = false;
-      el.queueTitle.textContent = 'Ищем соперника';
+      el.queueTitle.textContent = S.tableSize > 2 ? `Ищем стол на ${S.tableSize}` : 'Ищем соперника';
       el.queueSub.textContent = 'Обычно это занимает несколько секунд';
       el.btnQueueBot.hidden = true;
       el.btnCancelQueue.hidden = false;
@@ -1104,8 +1153,15 @@
     }
   }
 
-  function showWaitRoom(code) {
+  function showWaitRoom(code, room) {
     el.roomCode.textContent = code;
+    if (el.waitHint) {
+      const have = room && room.players ? room.players.length : 1;
+      const need = Math.max(0, (S.tableSize || 2) - have);
+      el.waitHint.textContent = S.tableSize > 2 && need > 0
+        ? 'Стол на ' + S.tableSize + '. Ждём ещё ' + need + ' — отправьте ссылку.'
+        : '';
+    }
     el.waitModal.hidden = false;
     el.queueModal.hidden = true;
     el.resultModal.hidden = true;
@@ -1219,20 +1275,32 @@
   function bindEvents() {
     document.addEventListener('pointerdown', () => audio(), { once: true });
 
+    if (el.tableSize) {
+      el.tableSize.addEventListener('click', (event) => {
+        const chip = event.target.closest('[data-size]');
+        if (!chip) return;
+        S.tableSize = Number(chip.dataset.size) || 2;
+        [...el.tableSize.querySelectorAll('[data-size]')].forEach((node) => {
+          node.classList.toggle('is-active', node === chip);
+        });
+        playSound('click');
+      });
+    }
+
     $('#btnPlay').addEventListener('click', () => {
       if (S.room) return;
       playSound('click');
       el.queueModal.hidden = false;
-      el.queueTitle.textContent = 'Ищем соперника';
+      el.queueTitle.textContent = S.tableSize > 2 ? `Ищем стол на ${S.tableSize}` : 'Ищем соперника';
       el.queueSub.textContent = 'Обычно это занимает несколько секунд';
       el.btnQueueBot.hidden = true;
       el.btnCancelQueue.hidden = false;
-      wsSend({ t: 'queue' });
+      wsSend({ t: 'queue', size: S.tableSize });
     });
 
     $('#btnBot').addEventListener('click', () => {
       playSound('click');
-      wsSend({ t: 'play_bot' });
+      wsSend({ t: 'play_bot', size: S.tableSize });
     });
 
     $('#btnFriend').addEventListener('click', () => {
@@ -1243,7 +1311,7 @@
 
     $('#btnCreateRoom').addEventListener('click', () => {
       el.friendModal.hidden = true;
-      wsSend({ t: 'create_room' });
+      wsSend({ t: 'create_room', size: S.tableSize });
     });
 
     $('#btnJoinCode').addEventListener('click', () => {
@@ -1315,7 +1383,7 @@
 
     $('#btnQueueBot').addEventListener('click', () => {
       el.queueModal.hidden = true;
-      wsSend({ t: 'play_bot' });
+      wsSend({ t: 'play_bot', size: S.tableSize });
     });
 
     $('#btnLeaveGame').addEventListener('click', openLeave);

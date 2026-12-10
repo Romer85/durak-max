@@ -7,7 +7,7 @@
   <meta name="description" content="Дурак онлайн — карточная игра для MAX. Быстрый матч, друзья, рейтинг.">
   <title>Дурак онлайн — MAX</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0820'/%3E%3Cpath d='M32 12c8 7 16 13 16 21a9 9 0 0 1-14 7l-2-2-2 2a9 9 0 0 1-14-7c0-8 8-14 16-21z' fill='%23f5c451'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="durak-styles.css?v=13">
+  <link rel="stylesheet" href="durak-styles.css?v=15">
 </head>
 <body>
   <div class="app" id="app">
@@ -52,6 +52,12 @@
             </div>
             <h1 class="hero__title">ДУРАК<span>онлайн</span></h1>
             <p class="hero__sub">Классика на 36 карт. Быстрый матч, друзья и рейтинг.</p>
+          </div>
+
+          <div class="table-size" id="tableSize">
+            <button class="size-chip is-active" type="button" data-size="2">1×1</button>
+            <button class="size-chip" type="button" data-size="3">3 игрока</button>
+            <button class="size-chip" type="button" data-size="4">4 игрока</button>
           </div>
 
           <button class="btn btn--primary btn--play" id="btnPlay">
@@ -103,6 +109,7 @@
             </div>
           </div>
 
+          <div class="opp-row" id="oppRow" hidden></div>
           <div class="opp-hand" id="oppHand"></div>
 
           <div class="board">
@@ -232,6 +239,7 @@
         <div class="eyebrow">Комната создана</div>
         <div class="room-code" id="roomCode">—</div>
         <p class="modal__text">Отправьте ссылку другу — он сядет за стол автоматически.</p>
+        <p class="modal__text modal__text--hint" id="waitHint"></p>
         <button class="btn btn--primary" id="btnWaitShare">Поделиться ссылкой</button>
         <button class="btn btn--glass" id="btnWaitCopy">Скопировать код</button>
         <button class="btn btn--ghost" id="btnWaitCancel">Отмена</button>
@@ -291,6 +299,6 @@
   </div>
 
   <script src="https://st.max.ru/js/max-web-app.js" async></script>
-  <script src="durak-app.js?v=11" defer></script>
+  <script src="durak-app.js?v=13" defer></script>
 </body>
 </html>

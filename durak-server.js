@@ -254,10 +254,11 @@ function destroyRoom(room) {
   }
 }
 
-function createRoom(mode, meta, uids, start) {
+function createRoom(mode, meta, uids, start, size) {
   const room = {
     code: newCode(),
     mode,
+    size: Number(size) || meta.length,
     uids: uids.slice(),
     meta: meta.map((m) => ({ ...m })),
     connected: uids.map(() => true),
@@ -267,7 +268,7 @@ function createRoom(mode, meta, uids, start) {
     left: new Set(),
     botTimer: null,
     turnTimer: null,
-    graceTimers: [null, null],
+    graceTimers: uids.map(() => null),
     createdAt: Date.now(),
     lastActivity: Date.now(),
   };
@@ -363,13 +364,19 @@ function scheduleBot(room) {
   if (idx === null || !room.meta[idx] || !room.meta[idx].bot) return;
   room.botTimer = setTimeout(() => {
     if (room.game !== game || game.over) return;
-    const action = chooseBotAction(game, idx);
+    const action = chooseBotAction(game, idx) || fallbackAction(game, idx);
     if (!action) return;
     try {
       game.act(idx, action);
     } catch (err) {
       console.error('[bot]', err.message);
-      return;
+      const safe = game.phase === 'defend' ? { type: 'take' } : { type: 'pass' };
+      try {
+        game.act(idx, safe);
+      } catch (err2) {
+        console.error('[bot-safe]', err2.message);
+        return;
+      }
     }
     afterAction(room);
   }, 650 + Math.random() * 900);
@@ -399,25 +406,30 @@ function scheduleTurn(room) {
 function settle(room) {
   if (room.result || !room.game) return;
   const game = room.game;
-  const ranked = room.mode !== 'bot';
+  const size = room.meta.length;
+  const ranked = room.mode !== 'bot' && size === 2;
   const result = {
     winner: game.winner,
+    durak: game.durak,
     draw: game.draw,
     forfeit: Boolean(room.forfeit),
     ranked,
     finishedAt: Date.now(),
-    deltas: [0, 0],
-    coins: [0, 0],
-    unlocked: [[], []],
+    deltas: new Array(size).fill(0),
+    coins: new Array(size).fill(0),
+    unlocked: Array.from({ length: size }, () => []),
   };
 
-  for (let i = 0; i < room.meta.length; i += 1) {
+  for (let i = 0; i < size; i += 1) {
     const meta = room.meta[i];
     if (meta.bot) continue;
     const profile = store.get(meta.uid);
     if (!profile) continue;
     const outcome = game.draw ? 'draw' : game.winner === i ? 'win' : 'loss';
-    const oppRating = room.meta[1 - i] ? room.meta[1 - i].rating : profile.rating;
+    const others = room.meta.filter((_, j) => j !== i);
+    const oppRating = others.length
+      ? Math.round(others.reduce((sum, m) => sum + (m.rating || 1000), 0) / others.length)
+      : profile.rating;
     const applied = store.applyResult(profile, oppRating, outcome, ranked);
     result.deltas[i] = applied.delta;
     result.coins[i] = applied.coins;
@@ -430,7 +442,7 @@ function settle(room) {
   clearRoomTimers(room);
   broadcastRoom(room);
 
-  for (let i = 0; i < room.meta.length; i += 1) {
+  for (let i = 0; i < size; i += 1) {
     if (room.meta[i].bot) continue;
     const session = sessions.get(room.meta[i].uid);
     if (session && session.conn) sendRaw(session.conn, { t: 'profile', ...profilePayload(room.meta[i].uid) });
@@ -439,25 +451,30 @@ function settle(room) {
 
 function finishByForfeit(room, loserIdx) {
   if (!room.game || room.game.over) return;
-  room.game.over = true;
-  room.game.winner = 1 - loserIdx;
-  room.game.draw = false;
-  room.game.log.push({
-    id: (room.game.logSeq += 1),
-    text: `${room.meta[loserIdx].name} вышел из игры`,
+  const game = room.game;
+  game.over = true;
+  game.draw = false;
+  game.active[loserIdx] = false;
+  const remaining = game.active.findIndex(Boolean);
+  game.winner = remaining >= 0 ? remaining : room.meta.findIndex((_, i) => i !== loserIdx);
+  game.durak = remaining >= 0 ? remaining : null;
+  game.log.push({
+    id: (game.logSeq += 1),
+    text: room.meta[loserIdx].name + ' вышел из игры',
     kind: 'bad',
   });
   room.forfeit = true;
   settle(room);
 }
 
-function joinQueue(uid) {
+function joinQueue(uid, rawSize) {
+  const size = [2, 3, 4].includes(Number(rawSize)) ? Number(rawSize) : 2;
   const session = sessions.get(uid);
   if (!session || !session.conn) return;
   if (session.roomCode) leaveRoom(uid);
   if (queue.some((entry) => entry.uid === uid)) return;
-  queue.push({ uid, since: Date.now() });
-  send(uid, { t: 'queue', status: 'searching' });
+  queue.push({ uid, size, since: Date.now() });
+  send(uid, { t: 'queue', status: 'searching', size });
   session.queueTimer = setTimeout(() => {
     if (queue.some((entry) => entry.uid === uid)) {
       send(uid, { t: 'queue', status: 'empty' });
@@ -477,35 +494,56 @@ function removeFromQueue(uid) {
 }
 
 function tryMatch() {
-  while (queue.length >= 2) {
-    const first = queue.shift();
-    const second = queue.shift();
-    const firstSession = sessions.get(first.uid);
-    const secondSession = sessions.get(second.uid);
-    if (!firstSession || !firstSession.conn) continue;
-    if (!secondSession || !secondSession.conn) continue;
+  let matchedAny = true;
+  while (matchedAny) {
+    matchedAny = false;
+    for (const size of [2, 3, 4]) {
+      const group = queue.filter((entry) => entry.size === size);
+      if (group.length < size) continue;
 
-    clearTimeout(firstSession.queueTimer);
-    clearTimeout(secondSession.queueTimer);
-    firstSession.queueTimer = null;
-    secondSession.queueTimer = null;
+      for (let k = group.length - 1; k >= 0; k -= 1) {
+        const session = sessions.get(group[k].uid);
+        if (!session || !session.conn) {
+          const qi = queue.indexOf(group[k]);
+          if (qi >= 0) queue.splice(qi, 1);
+          group.splice(k, 1);
+        }
+      }
+      if (group.length < size) continue;
 
-    const a = store.get(first.uid);
-    const b = store.get(second.uid);
-    if (!a || !b) continue;
+      const picked = group.slice(0, size);
+      const profiles = picked.map((entry) => store.get(entry.uid));
+      if (profiles.some((profile) => !profile)) continue;
 
-    const meta = [
-      { uid: a.uid, name: a.name, avatar: a.avatar, back: a.back, rating: a.rating, bot: false },
-      { uid: b.uid, name: b.name, avatar: b.avatar, back: b.back, rating: b.rating, bot: false },
-    ];
-    send(first.uid, { t: 'queue', status: 'matched' });
-    send(second.uid, { t: 'queue', status: 'matched' });
-    const room = createRoom('pvp', meta, [a.uid, b.uid], true);
-    broadcastRoom(room);
+      for (const entry of picked) {
+        const qi = queue.indexOf(entry);
+        if (qi >= 0) queue.splice(qi, 1);
+        const session = sessions.get(entry.uid);
+        if (session) {
+          clearTimeout(session.queueTimer);
+          session.queueTimer = null;
+        }
+      }
+
+      const meta = profiles.map((profile) => ({
+        uid: profile.uid,
+        name: profile.name,
+        avatar: profile.avatar,
+        back: profile.back,
+        rating: profile.rating,
+        bot: false,
+      }));
+      for (const entry of picked) send(entry.uid, { t: 'queue', status: 'matched', size });
+      const room = createRoom('pvp', meta, picked.map((entry) => entry.uid), true, size);
+      broadcastRoom(room);
+      matchedAny = true;
+      break;
+    }
   }
 }
 
-function createFriendRoom(uid) {
+function createFriendRoom(uid, rawSize) {
+  const size = [2, 3, 4].includes(Number(rawSize)) ? Number(rawSize) : 2;
   const session = sessions.get(uid);
   if (!session) return;
   removeFromQueue(uid);
@@ -516,8 +554,9 @@ function createFriendRoom(uid) {
     [{ uid, name: profile.name, avatar: profile.avatar, back: profile.back, rating: profile.rating, bot: false }],
     [uid],
     false,
+    size,
   );
-  send(uid, { t: 'room_created', code: room.code });
+  send(uid, { t: 'room_created', code: room.code, size });
   broadcastRoom(room);
 }
 
@@ -549,7 +588,8 @@ function joinRoom(uid, rawCode) {
     toast(uid, 'В этой комнате уже идёт игра', 'bad');
     return;
   }
-  if (room.meta.length >= 2) {
+  const capacity = room.size || 2;
+  if (room.meta.length >= capacity) {
     toast(uid, 'Комната заполнена', 'bad');
     return;
   }
@@ -558,41 +598,37 @@ function joinRoom(uid, rawCode) {
   room.meta.push({ uid, name: profile.name, avatar: profile.avatar, back: profile.back, rating: profile.rating, bot: false });
   room.uids.push(uid);
   room.connected.push(true);
+  room.graceTimers.push(null);
   session.roomCode = room.code;
-  startGame(room);
+  if (room.meta.length >= capacity) startGame(room);
   broadcastRoom(room);
 }
 
-function startBotGame(uid) {
+function startBotGame(uid, rawSize) {
+  const size = [2, 3, 4].includes(Number(rawSize)) ? Number(rawSize) : 2;
   const session = sessions.get(uid);
   if (!session) return;
   removeFromQueue(uid);
   if (session.roomCode) leaveRoom(uid);
   const profile = store.get(uid);
   const code = newCode();
-  const botUid = `bot_${code}`;
-  const botRating = 880 + crypto.randomInt(240);
-  const room = {
-    code,
-    mode: 'bot',
-    uids: [uid, botUid],
-    meta: [
-      { uid, name: profile.name, avatar: profile.avatar, back: profile.back, rating: profile.rating, bot: false },
-      { uid: botUid, name: 'Бот Аркадий', avatar: '', back: 'gold', rating: botRating, bot: true },
-    ],
-    connected: [true, true],
-    game: null,
-    result: null,
-    rematch: new Set(),
-    left: new Set(),
-    botTimer: null,
-    turnTimer: null,
-    graceTimers: [null, null],
-    createdAt: Date.now(),
-    lastActivity: Date.now(),
-  };
-  rooms.set(code, room);
-  session.roomCode = code;
+  const botNames = ['Бот Аркадий', 'Бот Борис', 'Бот Виктор'];
+  const meta = [{ uid, name: profile.name, avatar: profile.avatar, back: profile.back, rating: profile.rating, bot: false }];
+  const uids = [uid];
+  for (let k = 1; k < size; k += 1) {
+    const botUid = 'bot_' + code + '_' + k;
+    uids.push(botUid);
+    meta.push({
+      uid: botUid,
+      name: botNames[k - 1] || ('Бот ' + k),
+      avatar: '',
+      back: k === 1 ? 'gold' : 'classic',
+      rating: 880 + crypto.randomInt(240),
+      bot: true,
+    });
+  }
+  const room = createRoom('bot', meta, uids, false, size);
+  session.roomCode = room.code;
   startGame(room);
 }
 
@@ -617,9 +653,11 @@ function leaveRoom(uid) {
     broadcastRoom(room);
   }
 
-  const otherIdx = 1 - idx;
-  if (room.meta[otherIdx] && !room.meta[otherIdx].bot) {
-    toast(room.meta[otherIdx].uid, 'Соперник покинул стол', 'info');
+  for (let i = 0; i < room.meta.length; i += 1) {
+    if (i === idx) continue;
+    if (room.meta[i] && !room.meta[i].bot) {
+      toast(room.meta[i].uid, room.meta[idx].name + ' покинул стол', 'info');
+    }
   }
   setTimeout(() => {
     const current = rooms.get(room.code);
@@ -634,7 +672,7 @@ function handleAction(uid, msg) {
   if (idx < 0) return;
   const action = msg.a;
   if (!action || typeof action.type !== 'string') return;
-  if (!['play', 'beat', 'take', 'pass', 'done'].includes(action.type)) return;
+  if (!['play', 'beat', 'take', 'pass'].includes(action.type)) return;
   try {
     room.game.act(idx, {
       type: action.type,
@@ -657,10 +695,9 @@ function handleEmote(uid, msg) {
   const last = room.lastEmoteAt || 0;
   if (now - last < 2500) return;
   room.lastEmoteAt = now;
-  const idx = room.uids.indexOf(uid);
-  const other = room.meta[1 - idx];
-  if (other && !other.bot) {
-    send(other.uid, { t: 'emote', text, from: 'opp' });
+  for (const meta of room.meta) {
+    if (meta.uid === uid || meta.bot) continue;
+    send(meta.uid, { t: 'emote', text, from: 'opp' });
   }
 }
 
@@ -672,17 +709,18 @@ function handleRematch(uid) {
     broadcastRoom(room);
     return;
   }
-  const opponent = room.meta[1 - room.uids.indexOf(uid)];
-  if (!opponent || opponent.bot) return;
-  const opponentSession = sessions.get(opponent.uid);
-  if (!opponentSession || !opponentSession.conn || (room.left && room.left.has(opponent.uid))) {
-    toast(uid, 'Соперник уже вышел', 'bad');
+  const humans = room.meta.filter((meta) => !meta.bot && !(room.left && room.left.has(meta.uid)));
+  if (humans.length < 2) {
+    toast(uid, 'Соперники уже вышли', 'bad');
     return;
   }
   room.rematch.add(uid);
-  toast(uid, 'Ждём соперника…', 'info');
-  send(opponent.uid, { t: 'toast', text: 'Соперник предлагает реванш', kind: 'info' });
-  if (room.rematch.size >= 2) {
+  toast(uid, 'Ждём остальных…', 'info');
+  for (const meta of humans) {
+    if (meta.uid === uid || room.rematch.has(meta.uid)) continue;
+    send(meta.uid, { t: 'toast', text: 'Соперник предлагает реванш', kind: 'info' });
+  }
+  if (room.rematch.size >= humans.length) {
     startGame(room);
     broadcastRoom(room);
   }
@@ -820,20 +858,20 @@ wss.on('connection', (conn) => {
           sendRaw(conn, { t: 'pong', at: Date.now() });
           break;
         case 'queue':
-          joinQueue(uid);
+          joinQueue(uid, msg.size);
           break;
         case 'cancel_queue':
           removeFromQueue(uid);
           send(uid, { t: 'queue', status: 'canceled' });
           break;
         case 'create_room':
-          createFriendRoom(uid);
+          createFriendRoom(uid, msg.size);
           break;
         case 'join_room':
           joinRoom(uid, msg.code);
           break;
         case 'play_bot':
-          startBotGame(uid);
+          startBotGame(uid, msg.size);
           break;
         case 'leave_room':
           leaveRoom(uid);

@@ -93,15 +93,15 @@ test('подкидывать можно только карты достоинс
   assert.throws(() => game.act(attacker, { type: 'play', cardId: sameRank.id }), /нельзя/);
 });
 
-test('взятие карт защищающимся и завершение кона', () => {
+test('взятие карт защищающимся завершает кон', () => {
   const game = new DurakGame([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], mulberry32(11));
   const attacker = game.attacker;
   const defender = game.defender;
+  const before = game.hands[defender].length;
   game.act(attacker, { type: 'play', cardId: game.hands[attacker][0].id });
   game.act(defender, { type: 'take' });
-  assert.strictEqual(game.phase, 'take');
-  game.act(attacker, { type: 'done' });
   assert.strictEqual(game.table.length, 0);
+  assert.ok(game.hands[defender].length >= before);
   assert.strictEqual(game.attacker, attacker);
 });
 
