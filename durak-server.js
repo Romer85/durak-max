@@ -940,6 +940,14 @@ server.listen(PORT, () => {
   console.log(`[durak-max] http://localhost:${PORT} (MAX bot token: ${BOT_TOKEN ? 'yes' : 'no, demo mode'})`);
 });
 
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    console.error(`[durak-max] port ${PORT} is already in use — another instance is running`);
+    process.exit(0);
+  }
+  throw err;
+});
+
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
