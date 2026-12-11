@@ -1322,25 +1322,26 @@
 
   /* ---------------- shop ---------------- */
 
-  async function openShop() {
+  async function openShop(note) {
     if (!el.shopModal) return;
     el.shopModal.hidden = false;
     el.shopBody.innerHTML = '<div class="muted">Загрузка…</div>';
     try {
       const res = await fetch('/api/shop');
       const shop = await res.json();
-      renderShop(shop);
+      renderShop(shop, note);
     } catch (err) {
       el.shopBody.innerHTML = '<div class="muted">Не удалось загрузить магазин</div>';
     }
   }
 
-  function renderShop(shop) {
+  function renderShop(shop, note) {
     const coins = (S.profile && S.profile.coins) || 0;
     const owned = new Set((S.profile && S.profile.backs) || []);
     const packs = shop.packs || [];
     const backs = S.backs || [];
     el.shopBody.innerHTML = `
+      ${note ? `<div class="shop-note">${esc(note)}</div>` : ''}
       <div class="shop-balance">Баланс: <b>${coins}</b> монет</div>
       <h3>Монеты</h3>
       <div class="shop-grid">
@@ -1531,6 +1532,13 @@
 
   function socialAct(act, id, node) {
     if (act === 'clan-create') {
+      const cost = Number(S.social.clanCost) || 100;
+      const coins = (S.profile && S.profile.coins) || 0;
+      if (coins < cost) {
+        toast(`Для клана нужно ${cost} монет`, 'info');
+        openShop(`Для создания клана нужно ${cost} монет. Пополните баланс.`);
+        return;
+      }
       const name = (document.getElementById('clanName') || {}).value || '';
       const tag = (document.getElementById('clanTag') || {}).value || '';
       const emblem = (document.getElementById('clanEmblem') || {}).value || '♠';
@@ -1818,6 +1826,18 @@
     });
 
     document.addEventListener('click', (event) => {
+      const chatTab = event.target.closest('[data-chat]');
+      if (chatTab) {
+        S.social.tab = 'chat';
+        showScreen('social');
+        renderSocial();
+        return;
+      }
+      const shopTab = event.target.closest('[data-shop]');
+      if (shopTab) {
+        openShop();
+        return;
+      }
       const go = event.target.closest('[data-go]');
       if (go) {
         const target = go.dataset.go;
