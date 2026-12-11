@@ -11,6 +11,7 @@ const { chooseBotAction, fallbackAction } = require('./durak-bot');
 const { Store, ACHIEVEMENTS, CARD_BACKS, publicProfile } = require('./durak-store');
 const { validateInitData, readInitDataUnsafe } = require('./max-auth');
 const { DurakAdmin } = require('./durak-admin');
+const { Social } = require('./durak-social');
 
 const PORT = Number(process.env.PORT || 8080);
 const BOT_TOKEN = String(process.env.MAX_BOT_TOKEN || '').trim();
@@ -23,6 +24,7 @@ const EMOTES = ['Бито!', 'Ну и карта…', 'Ха-ха!', 'Реван�
 
 const store = new Store(DATA_FILE);
 const admin = new DurakAdmin(store, path.dirname(DATA_FILE));
+const social = new Social(store, path.dirname(DATA_FILE), () => admin.settings.social);
 const wss = new WebSocketServer();
 
 const sessions = new Map();
@@ -443,6 +445,10 @@ function settle(room) {
   }
 
   room.result = result;
+  if (room.tournamentId) {
+    const winnerUid = !game.draw && result.winner !== null && room.meta[result.winner] ? room.meta[result.winner].uid : null;
+    social.roomFinished(room.code, winnerUid);
+  }
   room.lastActivity = Date.now();
   room.turnDeadline = null;
   clearRoomTimers(room);
@@ -739,6 +745,152 @@ function handleRematch(uid) {
   }
 }
 
+
+function socialPayload(uid) {
+  const socialSettings = admin.settings.social;
+  return {
+    t: 'social',
+    clans: social.listClans(uid),
+    myClan: social.myClan(uid),
+    general: social.generalChat(),
+    tournaments: social.listTournaments(),
+    clanCost: socialSettings.clanCost,
+    chatMinGames: socialSettings.chatMinGames,
+    clanChatMinGames: socialSettings.clanChatMinGames,
+  };
+}
+
+function sendSocial(uid) {
+  send(uid, socialPayload(uid));
+}
+
+function clanMembers(clanId) {
+  const clan = social.data.clans.find((c) => c.id === clanId);
+  return clan ? clan.members.slice() : [];
+}
+
+function handleClanCreate(uid, msg) {
+  try {
+    social.createClan(uid, msg || {});
+    toast(uid, 'Клан создан', 'good');
+    sendSocial(uid);
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
+function handleClanJoin(uid, msg) {
+  try {
+    social.joinClan(uid, String((msg && msg.id) || ''));
+    toast(uid, 'Вы вступили в клан', 'good');
+    sendSocial(uid);
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
+function handleClanLeave(uid) {
+  try {
+    social.leaveClan(uid);
+    toast(uid, 'Вы вышли из клана', 'info');
+    sendSocial(uid);
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
+function handleClanKick(uid, msg) {
+  try {
+    social.kick(uid, String((msg && msg.uid) || ''));
+    toast(uid, 'Участник исключён', 'info');
+    sendSocial(uid);
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
+function handleClanChat(uid, msg) {
+  try {
+    const clanId = String((msg && msg.id) || '');
+    send(uid, { t: 'clan_chat', id: clanId, messages: social.clanChat(uid, clanId) });
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
+function handleClanSay(uid, msg) {
+  try {
+    const clanId = String((msg && msg.id) || '');
+    const out = social.postClan(uid, clanId, (msg && msg.text) || '');
+    for (const member of clanMembers(clanId)) {
+      send(member, { t: 'clan_msg', id: clanId, msg: out });
+    }
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
+function handleChatSay(uid, msg) {
+  try {
+    const out = social.postGeneral(uid, (msg && msg.text) || '');
+    for (const [otherUid, session] of sessions) {
+      if (session && session.conn) send(otherUid, { t: 'chat_msg', msg: out });
+    }
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
+function handleTourRegister(uid, msg) {
+  try {
+    social.registerTournament(uid, String((msg && msg.id) || ''));
+    toast(uid, 'Вы записаны в турнир', 'good');
+    send(uid, { t: 'tournaments', list: social.listTournaments() });
+    sendRaw(sessions.get(uid).conn, { t: 'profile', ...profilePayload(uid) });
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
+function startTournamentRooms(id) {
+  const tour = social.beginTournament(id);
+  const online = tour.participants.filter((uid) => {
+    const session = sessions.get(uid);
+    return session && session.conn;
+  });
+  if (online.length < 2) {
+    social.cancelTournament(tour.id, 'Мало участников онлайн');
+    return { ok: false, error: 'Мало игроков онлайн, турнир отменён и взносы возвращены' };
+  }
+  const groups = [];
+  for (let i = 0; i < online.length; i += tour.size) {
+    const group = online.slice(i, i + tour.size);
+    if (group.length >= 2) groups.push(group);
+  }
+  const codes = [];
+  for (const group of groups) {
+    const meta = group.map((uid) => {
+      const profile = store.get(uid);
+      return {
+        uid,
+        name: profile ? profile.name : 'Игрок',
+        avatar: profile ? profile.avatar : '',
+        back: profile ? profile.back : 'classic',
+        rating: profile ? profile.rating : 1000,
+        bot: false,
+      };
+    });
+    const room = createRoom('pvp', meta, group, true, group.length, 'classic');
+    room.tournamentId = tour.id;
+    codes.push(room.code);
+  }
+  social.setRooms(tour.id, codes, groups);
+  for (const uid of online) {
+    send(uid, { t: 'tournaments', list: social.listTournaments() });
+  }
+  return { ok: true, rooms: codes.length, players: online.length };
+}
+
 function handleBoard(uid, msg) {
   const period = msg.period === 'week' ? 'week' : 'all';
   const top = store.top(period, 50).map((profile, index) => ({
@@ -897,6 +1049,33 @@ wss.on('connection', (conn) => {
           break;
         case 'rematch':
           handleRematch(uid);
+          break;
+        case 'social':
+          sendSocial(uid);
+          break;
+        case 'clan_create':
+          handleClanCreate(uid, msg);
+          break;
+        case 'clan_join':
+          handleClanJoin(uid, msg);
+          break;
+        case 'clan_leave':
+          handleClanLeave(uid);
+          break;
+        case 'clan_kick':
+          handleClanKick(uid, msg);
+          break;
+        case 'clan_chat':
+          handleClanChat(uid, msg);
+          break;
+        case 'clan_say':
+          handleClanSay(uid, msg);
+          break;
+        case 'chat_say':
+          handleChatSay(uid, msg);
+          break;
+        case 'tour_register':
+          handleTourRegister(uid, msg);
           break;
         case 'board':
           handleBoard(uid, msg);
@@ -1094,6 +1273,41 @@ async function handleHttp(req, res, url, pathname) {
   if (pathname.startsWith('/api/admin/')) {
     if (!isAdminRequest(req)) {
       sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      return true;
+    }
+    if (pathname === '/api/admin/social') {
+      sendJson(res, 200, { ok: true, ...social.adminOverview() });
+      return true;
+    }
+    if (pathname === '/api/admin/tournaments' && method === 'POST') {
+      const body = await readJsonBody(req);
+      try {
+        const tour = social.createTournament(body || {});
+        sendJson(res, 200, { ok: true, tournament: tour });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return true;
+    }
+    if (pathname === '/api/admin/tournaments/start' && method === 'POST') {
+      const body = await readJsonBody(req);
+      try {
+        sendJson(res, 200, startTournamentRooms(String((body && body.id) || '')));
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return true;
+    }
+    if (pathname === '/api/admin/clans/delete' && method === 'POST') {
+      const body = await readJsonBody(req);
+      social.deleteClan(String((body && body.id) || ''));
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
+    if (pathname === '/api/admin/chat/delete' && method === 'POST') {
+      const body = await readJsonBody(req);
+      social.deleteMessage(String((body && body.kind) || 'general'), String((body && body.id) || ''), Number((body && body.index) || 0));
+      sendJson(res, 200, { ok: true });
       return true;
     }
     if (pathname === '/api/admin/stats') {

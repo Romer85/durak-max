@@ -18,6 +18,12 @@ const DEFAULT_SETTINGS = {
     dailyLimit: 5,
     cooldownSec: 60,
   },
+  social: {
+    clanCost: 100,
+    clanMax: 20,
+    chatMinGames: 0,
+    clanChatMinGames: 0,
+  },
   packs: [
     { id: 'p100', title: 'Горсть монет', coins: 100, price: 99, active: true },
     { id: 'p300', title: 'Кошелёк', coins: 300, price: 249, active: true },
@@ -84,6 +90,7 @@ class DurakAdmin {
       ...(loaded || {}),
       payments: { ...DEFAULT_SETTINGS.payments, ...((loaded && loaded.payments) || {}) },
       ads: { ...DEFAULT_SETTINGS.ads, ...((loaded && loaded.ads) || {}) },
+      social: { ...DEFAULT_SETTINGS.social, ...((loaded && loaded.social) || {}) },
       packs: Array.isArray(loaded && loaded.packs) ? loaded.packs : DEFAULT_SETTINGS.packs,
     };
     return merged;
@@ -191,6 +198,7 @@ class DurakAdmin {
         returnUrl: this.settings.payments.returnUrl,
       },
       ads: { ...this.settings.ads },
+      social: { ...this.settings.social },
       packs: this.settings.packs.map((p) => ({ ...p })),
       updatedAt: this.settings.updatedAt,
     };
@@ -207,6 +215,7 @@ class DurakAdmin {
         returnUrl: s.payments.returnUrl,
       },
       ads: { ...s.ads },
+      social: { ...s.social },
       packs: s.packs.map((p) => ({ ...p })),
       updatedAt: s.updatedAt,
     };
@@ -239,6 +248,13 @@ class DurakAdmin {
         active: p.active !== false,
       }));
     }
+    const social = body.social || {};
+    this.settings.social = {
+      clanCost: Math.round(num(social.clanCost, 500, 0, 1000000)),
+      clanMax: Math.round(num(social.clanMax, 20, 2, 100)),
+      chatMinGames: Math.round(num(social.chatMinGames, 0, 0, 10000)),
+      clanChatMinGames: Math.round(num(social.clanChatMinGames, 0, 0, 10000)),
+    };
     this._saveSettings();
     return this.adminSettings();
   }

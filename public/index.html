@@ -7,7 +7,7 @@
   <meta name="description" content="Дурак онлайн — карточная игра для MAX. Быстрый матч, друзья, рейтинг.">
   <title>Дурак онлайн — MAX</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0820'/%3E%3Cpath d='M32 12c8 7 16 13 16 21a9 9 0 0 1-14 7l-2-2-2 2a9 9 0 0 1-14-7c0-8 8-14 16-21z' fill='%23f5c451'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="durak-styles.css?v=20">
+  <link rel="stylesheet" href="durak-styles.css?v=21">
 </head>
 <body>
   <div class="app" id="app">
@@ -214,6 +214,24 @@
           </div>
         </div>
       </section>
+      <section class="screen" data-screen="social">
+        <div class="page">
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Сообщество</h1>
+              <p class="page-sub">Кланы, турниры и общий чат.</p>
+            </div>
+            <div class="page-emblem">♜</div>
+          </div>
+          <div class="segmented" id="socialTabs">
+            <button class="seg is-active" data-social="clans">Кланы</button>
+            <button class="seg" data-social="tours">Турниры</button>
+            <button class="seg" data-social="chat">Чат</button>
+          </div>
+          <div id="socialRoot"><div class="muted">Загрузка…</div></div>
+        </div>
+      </section>
+
     </main>
 
     <nav class="tabbar" id="tabbar">
@@ -222,6 +240,9 @@
       </button>
       <button class="tab" data-go="board">
         <span class="tab__icon">♛</span><span>Рейтинг</span>
+      </button>
+      <button class="tab" data-go="social">
+        <span class="tab__icon">♜</span><span>Кланы</span>
       </button>
       <button class="tab" data-go="profile">
         <span class="tab__icon">◈</span><span>Профиль</span>
@@ -312,6 +333,6 @@
   </div>
 
   <script src="https://st.max.ru/js/max-web-app.js" async></script>
-  <script src="durak-app.js?v=16" defer></script>
+  <script src="durak-app.js?v=17" defer></script>
 </body>
 </html>

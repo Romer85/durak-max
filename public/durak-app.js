@@ -25,6 +25,7 @@
     queue: null,
     tableSize: 2,
     gameMode: 'classic',
+    social: { clans: [], myClan: null, general: [], tournaments: [], chat: null, chatId: null, tab: 'clans' },
     board: null,
     boards: {},
     boardPeriod: 'all',
@@ -565,6 +566,35 @@
       case 'queue':
         onQueue(msg);
         break;
+      case 'social':
+        S.social = {
+          ...S.social,
+          clans: msg.clans || [],
+          myClan: msg.myClan || null,
+          general: msg.general || [],
+          tournaments: msg.tournaments || [],
+        };
+        if (S.screen === 'social') renderSocial();
+        break;
+      case 'tournaments':
+        S.social.tournaments = msg.list || [];
+        if (S.screen === 'social') renderSocial();
+        break;
+      case 'clan_chat':
+        S.social.chat = msg.messages || [];
+        S.social.chatId = msg.id;
+        if (S.screen === 'social') renderSocial();
+        break;
+      case 'clan_msg':
+        if (S.social.chatId === msg.id) {
+          S.social.chat = (S.social.chat || []).concat(msg.msg).slice(-60);
+          if (S.screen === 'social') renderSocial();
+        }
+        break;
+      case 'chat_msg':
+        S.social.general = (S.social.general || []).concat(msg.msg).slice(-60);
+        if (S.screen === 'social') renderSocial();
+        break;
       case 'room_created':
         if (msg.size) S.tableSize = Number(msg.size) || S.tableSize;
         if (msg.gameMode) S.gameMode = msg.gameMode;
@@ -652,6 +682,7 @@
       if (!S.boards.all) requestBoard('all');
     }
     if (name === 'profile') renderProfile();
+    if (name === 'social') { wsSend({ t: 'social' }); renderSocial(); }
     if (name === 'invite') renderInvite();
     updateMaxUi();
   }
@@ -1408,6 +1439,124 @@
       toast('Ошибка награды', 'bad');
     }
   }
+
+
+  /* ---------------- social ---------------- */
+
+  function renderSocial() {
+    const root = document.getElementById('socialRoot');
+    if (!root) return;
+    const tab = S.social.tab || 'clans';
+    const tabs = document.querySelectorAll('#socialTabs [data-social]');
+    tabs.forEach((t) => t.classList.toggle('is-active', t.dataset.social === tab));
+    if (tab === 'clans') root.innerHTML = renderClans();
+    else if (tab === 'tours') root.innerHTML = renderTours();
+    else root.innerHTML = renderChat();
+  }
+
+  function renderClans() {
+    const my = S.social.myClan;
+    const clans = S.social.clans || [];
+    if (my) {
+      const members = (my.members || []).map((m) => `<div class="social-row"><span>${esc(m.name)}${m.role === 'owner' ? ' · владелец' : ''}</span><b>${m.rating}</b></div>`).join('');
+      const chat = (S.social.chatId === my.id ? S.social.chat || [] : []);
+      const msgs = chat.map((m) => `<div class="chat-line"><b>${esc(m.name)}</b> ${esc(m.text)}</div>`).join('');
+      return `
+        <div class="social-card">
+          <div class="social-head"><div class="social-emblem">${esc(my.emblem)}</div><div><b>${esc(my.name)}</b><span>[${esc(my.tag)}] · ${my.membersCount} участников · рейтинг ${my.rating}</span></div></div>
+          <div class="social-members">${members}</div>
+          <div class="social-actions">
+            <button class="btn btn--primary small" data-social-act="clan-chat" data-id="${my.id}">Чат клана</button>
+            <button class="btn btn--ghost small" data-social-act="clan-leave">Выйти из клана</button>
+          </div>
+        </div>
+        <div class="social-card">
+          <h3>Чат клана</h3>
+          <div class="chat-box" id="clanChatBox">${msgs || '<div class="muted">Пока тихо</div>'}</div>
+          <div class="chat-input"><input id="clanText" maxlength="300" placeholder="Сообщение клана…"><button class="btn btn--primary small" data-social-act="clan-say" data-id="${my.id}">Отправить</button></div>
+        </div>
+      `;
+    }
+    const list = clans.map((cl) => `
+      <div class="social-row">
+        <span><b>${esc(cl.emblem)} ${esc(cl.name)}</b> [${esc(cl.tag)}] · ${cl.membersCount} чел. · ${cl.rating}</span>
+        ${cl.isMember ? '<b class="good">мой</b>' : `<button class="btn btn--ghost small" data-social-act="clan-join" data-id="${cl.id}">${cl.open ? 'Вступить' : 'Закрыт'}</button>`}
+      </div>`).join('');
+    return `
+      <div class="social-card">
+        <h3>Создать клан · ${S.social.clanCost || 500} монет</h3>
+        <div class="row">
+          <input id="clanName" maxlength="24" placeholder="Название">
+          <input id="clanTag" maxlength="5" placeholder="ТЕГ">
+        </div>
+        <div class="row" style="margin-top:8px">
+          <input id="clanEmblem" maxlength="2" placeholder="♠">
+          <label class="social-open"><input id="clanOpen" type="checkbox" checked> Открытый набор</label>
+        </div>
+        <div class="social-actions"><button class="btn btn--primary small" data-social-act="clan-create">Создать</button></div>
+      </div>
+      <div class="social-card"><h3>Кланы</h3>${list || '<div class="muted">Пока нет кланов</div>'}</div>`;
+  }
+
+  function renderTours() {
+    const list = S.social.tournaments || [];
+    const rows = list.map((t) => {
+      const date = new Date(t.startsAt).toLocaleString('ru', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      const status = t.status === 'upcoming' ? 'скоро' : t.status === 'active' ? 'идёт' : t.status === 'canceled' ? 'отменён' : 'завершён';
+      const canReg = t.status === 'upcoming' && !t.registered;
+      return `<div class="social-row">
+        <span><b>${esc(t.title)}</b><br><small>${date} · стол ${t.size} · банк ${t.pool} · ${t.participants} участников · ${status}</small></span>
+        ${canReg ? `<button class="btn btn--primary small" data-social-act="tour-reg" data-id="${t.id}">Записаться</button>` : ''}
+      </div>`;
+    }).join('');
+    return `<div class="social-card"><h3>Турниры</h3>${rows || '<div class="muted">Турниров пока нет</div>'}</div>`;
+  }
+
+  function renderChat() {
+    const msgs = (S.social.general || []).map((m) => `<div class="chat-line"><b>${esc(m.name)}</b> ${esc(m.text)}</div>`).join('');
+    const need = S.social.chatMinGames || 0;
+    const games = (S.profile && S.profile.games) || 0;
+    return `<div class="social-card">
+      <h3>Общий чат</h3>
+      <div class="chat-box" id="generalChatBox">${msgs || '<div class="muted">Пока тихо</div>'}</div>
+      <div class="chat-input"><input id="chatText" maxlength="300" placeholder="Сообщение…"><button class="btn btn--primary small" data-social-act="chat-say">Отправить</button></div>
+      ${need > 0 && games < need ? `<div class="muted">Чат доступен с ${need} игр (у вас ${games})</div>` : ''}
+    </div>`;
+  }
+
+  function socialAct(act, id, node) {
+    if (act === 'clan-create') {
+      const name = (document.getElementById('clanName') || {}).value || '';
+      const tag = (document.getElementById('clanTag') || {}).value || '';
+      const emblem = (document.getElementById('clanEmblem') || {}).value || '♠';
+      const open = !(document.getElementById('clanOpen') && !document.getElementById('clanOpen').checked);
+      wsSend({ t: 'clan_create', name, tag, emblem, open });
+      return;
+    }
+    if (act === 'clan-join') { wsSend({ t: 'clan_join', id }); return; }
+    if (act === 'clan-leave') { wsSend({ t: 'clan_leave' }); return; }
+    if (act === 'clan-chat') { wsSend({ t: 'clan_chat', id }); return; }
+    if (act === 'clan-say') {
+      const input = document.getElementById('clanText');
+      const text = input ? input.value.trim() : '';
+      if (text) wsSend({ t: 'clan_say', id, text });
+      return;
+    }
+    if (act === 'chat-say') {
+      const input = document.getElementById('chatText');
+      const text = input ? input.value.trim() : '';
+      if (text) wsSend({ t: 'chat_say', text });
+      return;
+    }
+    if (act === 'tour-reg') { wsSend({ t: 'tour_register', id }); return; }
+  }
+
+  document.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-social-act]');
+    if (btn) socialAct(btn.dataset.socialAct, btn.dataset.id, btn);
+    const tab = event.target.closest('#socialTabs [data-social]');
+    if (tab) { S.social.tab = tab.dataset.social; renderSocial(); }
+  });
 
   /* ---------------- wiring ---------------- */
 

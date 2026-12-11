@@ -79,6 +79,7 @@ h1{font-size:22px;margin:0 0 4px}
       <button class="tab" data-tab="settings">Настройки</button>
       <button class="tab" data-tab="shop">Магазин</button>
       <button class="tab" data-tab="users">Игроки</button>
+      <button class="tab" data-tab="social">Сообщество</button>
       <button class="tab" data-tab="purchases">Покупки</button>
     </div>
 
@@ -149,6 +150,18 @@ h1{font-size:22px;margin:0 0 4px}
         <div class="hint">Начисление проверяется на сервере: лимит в день и пауза. Для реальной сети подключите SDK на клиенте и подтверждение показа.</div>
         <div class="toolbar"><button class="btn" id="btnSaveSettings">Сохранить настройки</button></div>
       </div>
+
+      <div class="card" style="margin-top:14px">
+        <h2>Кланы и чат</h2>
+        <div class="row3">
+          <div><label>Создание клана, монет</label><input id="socialClanCost" type="number" min="0"></div>
+          <div><label>Лимит участников</label><input id="socialClanMax" type="number" min="2" max="100"></div>
+          <div><label>Игр для общего чата</label><input id="socialChatMin" type="number" min="0"></div>
+        </div>
+        <label>Игр для чата клана</label>
+        <input id="socialClanChatMin" type="number" min="0">
+        <div class="hint">Порог 0 — чат доступен всем.</div>
+      </div>
     </section>
 
     <section id="tab-shop" class="hidden">
@@ -170,6 +183,32 @@ h1{font-size:22px;margin:0 0 4px}
       <div class="card">
         <h2>Игроки</h2>
         <div id="usersTable" class="muted">Загрузка…</div>
+      </div>
+    </section>
+
+
+    <section id="tab-social" class="hidden">
+      <div class="card">
+        <h2>Кланы</h2>
+        <div id="adminClans" class="muted">Загрузка…</div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h2>Турниры</h2>
+        <div class="row3">
+          <div><label>Название</label><input id="tourTitle" placeholder="Турнир вечера"></div>
+          <div><label>Начало</label><input id="tourStart" type="datetime-local"></div>
+          <div><label>Стол</label><select id="tourSize"><option>2</option><option>3</option><option>4</option><option>5</option><option selected>6</option></select></div>
+        </div>
+        <div class="row">
+          <div><label>Взнос, монет</label><input id="tourFee" type="number" value="0"></div>
+          <div><label>Бонус банка, монет</label><input id="tourBonus" type="number" value="0"></div>
+        </div>
+        <div class="toolbar"><button class="btn" id="btnCreateTour">Создать турнир</button></div>
+        <div id="adminTours" class="muted" style="margin-top:12px">Загрузка…</div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h2>Общий чат</h2>
+        <div id="adminChat" class="muted">Загрузка…</div>
       </div>
     </section>
 
@@ -204,6 +243,69 @@ h1{font-size:22px;margin:0 0 4px}
     return data;
   }
 
+
+  async function loadSocial() {
+    try {
+      const data = await api('/api/admin/social');
+      renderAdminClans(data.clans || []);
+      renderAdminTours(data.tournaments || []);
+      renderAdminChat(data.general || []);
+    } catch (err) {
+      if (err.message !== 'unauthorized') toast(err.message, true);
+    }
+  }
+
+  function renderAdminClans(clans) {
+    if (!clans.length) { $('#adminClans').textContent = 'Кланов пока нет.'; return; }
+    $('#adminClans').innerHTML = '<table class="table"><thead><tr><th>Клан</th><th>Тег</th><th>Участники</th><th>Рейтинг</th><th></th></tr></thead><tbody>' +
+      clans.map((cl) => '<tr><td>' + esc(cl.emblem) + ' ' + esc(cl.name) + '</td><td>' + esc(cl.tag) + '</td><td>' + cl.membersCount + '</td><td>' + cl.rating + '</td><td><button class="btn danger small" data-del-clan="' + esc(cl.id || cl.clanId) + '">Удалить</button></td></tr>').join('') + '</tbody></table>';
+  }
+
+  function renderAdminTours(list) {
+    if (!list.length) { $('#adminTours').textContent = 'Турниров пока нет.'; return; }
+    $('#adminTours').innerHTML = '<table class="table"><thead><tr><th>Турнир</th><th>Начало</th><th>Банк</th><th>Участники</th><th>Статус</th><th></th></tr></thead><tbody>' +
+      list.map((t) => '<tr><td>' + esc(t.title) + '</td><td>' + new Date(t.startsAt).toLocaleString('ru') + '</td><td>' + t.pool + '</td><td>' + t.participants + '</td><td>' + esc(t.status) + '</td><td>' + (t.status === 'upcoming' ? '<button class="btn small" data-start-tour="' + esc(t.id) + '">Запустить</button>' : '') + '</td></tr>').join('') + '</tbody></table>';
+  }
+
+  function renderAdminChat(list) {
+    if (!list.length) { $('#adminChat').textContent = 'Сообщений нет.'; return; }
+    $('#adminChat').innerHTML = list.map((m, i) => '<div class="social-row"><span><b>' + esc(m.name) + '</b> ' + esc(m.text) + '</span><button class="btn danger small" data-del-msg="' + i + '">×</button></div>').join('');
+  }
+
+  document.addEventListener('click', async (event) => {
+    const delClan = event.target.closest('[data-del-clan]');
+    if (delClan) {
+      try { await api('/api/admin/clans/delete', { method: 'POST', body: JSON.stringify({ id: delClan.dataset.delClan }) }); toast('Клан удалён'); await loadSocial(); } catch (err) { toast(err.message, true); }
+      return;
+    }
+    const startTour = event.target.closest('[data-start-tour]');
+    if (startTour) {
+      try { const out = await api('/api/admin/tournaments/start', { method: 'POST', body: JSON.stringify({ id: startTour.dataset.startTour }) }); toast(out.ok ? 'Турнир запущен: ' + out.rooms + ' столов' : (out.error || 'Не удалось')); await loadSocial(); } catch (err) { toast(err.message, true); }
+      return;
+    }
+    const delMsg = event.target.closest('[data-del-msg]');
+    if (delMsg) {
+      try { await api('/api/admin/chat/delete', { method: 'POST', body: JSON.stringify({ kind: 'general', index: Number(delMsg.dataset.delMsg) }) }); toast('Сообщение удалено'); await loadSocial(); } catch (err) { toast(err.message, true); }
+    }
+  });
+
+  $('#btnCreateTour').onclick = async () => {
+    const startRaw = $('#tourStart').value;
+    const startsAt = startRaw ? Date.parse(startRaw) : Date.now() + 3600000;
+    try {
+      await api('/api/admin/tournaments', { method: 'POST', body: JSON.stringify({
+        title: $('#tourTitle').value.trim() || 'Турнир',
+        startsAt,
+        fee: Number($('#tourFee').value) || 0,
+        bonus: Number($('#tourBonus').value) || 0,
+        size: Number($('#tourSize').value) || 6,
+      }) });
+      toast('Турнир создан');
+      $('#tourTitle').value = '';
+      await loadSocial();
+    } catch (err) { toast(err.message, true); }
+  };
+
   function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
   function showLogin(){ $('#loginView').classList.remove('hidden'); $('#appView').classList.add('hidden'); $('#headActions').classList.add('hidden'); }
@@ -227,7 +329,7 @@ h1{font-size:22px;margin:0 0 4px}
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.onclick = () => {
       document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t === tab));
-      ['overview','settings','shop','users','purchases'].forEach((name) => {
+      ['overview','settings','shop','users','social','purchases'].forEach((name) => {
         const sec = $('#tab-' + name);
         if (sec) sec.classList.toggle('hidden', name !== tab.dataset.tab);
       });
@@ -246,6 +348,7 @@ h1{font-size:22px;margin:0 0 4px}
       renderUsers(users.users);
       const purchases = await api('/api/admin/purchases');
       renderPurchases(purchases.purchases);
+      await loadSocial();
     } catch (err) { if (err.message !== 'unauthorized') toast(err.message, true); }
   }
 
@@ -275,6 +378,11 @@ h1{font-size:22px;margin:0 0 4px}
     $('#adsReward').value = s.ads.rewardCoins;
     $('#adsLimit').value = s.ads.dailyLimit;
     $('#adsCooldown').value = s.ads.cooldownSec;
+    const soc = s.social || {};
+    $('#socialClanCost').value = soc.clanCost || 0;
+    $('#socialClanMax').value = soc.clanMax || 20;
+    $('#socialChatMin').value = soc.chatMinGames || 0;
+    $('#socialClanChatMin').value = soc.clanChatMinGames || 0;
   }
 
   function renderPacks(packs){
@@ -314,6 +422,12 @@ h1{font-size:22px;margin:0 0 4px}
         rewardCoins: Number($('#adsReward').value) || 20,
         dailyLimit: Number($('#adsLimit').value) || 5,
         cooldownSec: Number($('#adsCooldown').value) || 60,
+      },
+      social: {
+        clanCost: Number($('#socialClanCost').value) || 0,
+        clanMax: Number($('#socialClanMax').value) || 20,
+        chatMinGames: Number($('#socialChatMin').value) || 0,
+        clanChatMinGames: Number($('#socialClanChatMin').value) || 0,
       },
     };
   }
