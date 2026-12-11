@@ -32,6 +32,7 @@
     targetIndex: null,
     resultKey: null,
     sound: true,
+    httpToken: '',
     maxCtx: null,
     startParam: '',
   };
@@ -86,6 +87,8 @@
     resultStats: $('#resultStats'),
     leaveModal: $('#leaveModal'),
     leaveText: $('#leaveText'),
+    shopModal: $('#shopModal'),
+    shopBody: $('#shopBody'),
     friendModal: $('#friendModal'),
     boardList: $('#boardList'),
     boardTabs: $('#boardTabs'),
@@ -619,6 +622,7 @@
     S.config = msg.config || { botLink: '', demo: true };
     S.online = msg.online || 0;
     S.demo = Boolean(S.config.demo);
+    S.httpToken = msg.httpToken || '';
 
     setSplash(false);
     renderChrome();
@@ -1270,6 +1274,129 @@
     showScreen('home');
   }
 
+  /* ---------------- shop ---------------- */
+
+  async function openShop() {
+    if (!el.shopModal) return;
+    el.shopModal.hidden = false;
+    el.shopBody.innerHTML = '<div class="muted">Загрузка…</div>';
+    try {
+      const res = await fetch('/api/shop');
+      const shop = await res.json();
+      renderShop(shop);
+    } catch (err) {
+      el.shopBody.innerHTML = '<div class="muted">Не удалось загрузить магазин</div>';
+    }
+  }
+
+  function renderShop(shop) {
+    const coins = (S.profile && S.profile.coins) || 0;
+    const owned = new Set((S.profile && S.profile.backs) || []);
+    const packs = shop.packs || [];
+    const backs = S.backs || [];
+    el.shopBody.innerHTML = `
+      <div class="shop-balance">Баланс: <b>${coins}</b> монет</div>
+      <h3>Монеты</h3>
+      <div class="shop-grid">
+        ${packs.length ? packs.map((p) => `<button class="shop-pack" data-pack="${esc(p.id)}"><b>${p.coins}</b><span>монет</span><i>${p.price} ₽</i></button>`).join('') : '<div class="muted">Пакеты не настроены</div>'}
+      </div>
+      <h3>Скины карт</h3>
+      <div class="shop-grid">
+        ${backs.map((b) => `<button class="shop-skin ${owned.has(b.id) ? 'is-owned' : ''}" data-back-id="${esc(b.id)}" style="background:linear-gradient(160deg, ${b.colors[0]}, ${b.colors[1]})"><span>${esc(b.title)}</span><i>${owned.has(b.id) ? 'есть' : b.price + ' монет'}</i></button>`).join('')}
+      </div>
+      <h3>Бонус за рекламу</h3>
+      <button class="btn btn--primary" id="btnAd">Смотреть рекламу · +${shop.ads.rewardCoins} монет</button>
+      <div class="muted">Лимит: ${shop.ads.dailyLimit} в день</div>
+    `;
+    el.shopBody.querySelectorAll('[data-pack]').forEach((node) => {
+      node.addEventListener('click', () => buyPack(node.dataset.pack));
+    });
+    el.shopBody.querySelectorAll('[data-back-id]').forEach((node) => {
+      node.addEventListener('click', () => {
+        wsSend({ t: 'buy_back', backId: node.dataset.backId });
+      });
+    });
+    const adBtn = el.shopBody.querySelector('#btnAd');
+    if (adBtn) adBtn.addEventListener('click', () => watchAd(adBtn));
+  }
+
+  async function buyPack(packId) {
+    if (!S.httpToken) {
+      toast('Откройте игру заново', 'bad');
+      return;
+    }
+    try {
+      const res = await fetch('/api/pay/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: S.httpToken, packId }),
+      });
+      const data = await res.json();
+      if (data.ok && data.credited) {
+        toast(`+${data.coins} монет`, 'good');
+        wsSend({ t: 'profile' });
+        openShop();
+        return;
+      }
+      if (data.ok && data.payUrl) {
+        location.href = data.payUrl;
+        return;
+      }
+      toast(data.error || 'Оплата недоступна', 'bad');
+    } catch (err) {
+      toast('Не удалось начать оплату', 'bad');
+    }
+  }
+
+  function adOverlay(show) {
+    let node = document.getElementById('adOverlay');
+    if (!show) {
+      if (node) node.remove();
+      return;
+    }
+    if (node) return;
+    node = document.createElement('div');
+    node.id = 'adOverlay';
+    node.className = 'ad-overlay';
+    node.innerHTML = '<div class="ad-overlay__box"><div class="ad-overlay__label">Реклама</div><div class="ad-overlay__timer">5</div><div class="ad-overlay__hint">Награда начислится после просмотра</div></div>';
+    document.body.appendChild(node);
+    let left = 5;
+    const timer = setInterval(() => {
+      left -= 1;
+      const t = node.querySelector('.ad-overlay__timer');
+      if (t) t.textContent = String(Math.max(0, left));
+      if (left <= 0) clearInterval(timer);
+    }, 1000);
+  }
+
+  async function watchAd(btn) {
+    if (btn) btn.disabled = true;
+    adOverlay(true);
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    adOverlay(false);
+    try {
+      const res = await fetch('/api/ads/reward', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: S.httpToken }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        toast(`+${data.coins} монет`, 'good');
+        wsSend({ t: 'profile' });
+        openShop();
+      } else if (data.reason === 'limit') {
+        toast('Лимит на сегодня исчерпан', 'info');
+      } else if (data.reason === 'cooldown') {
+        toast(`Подождите ${data.wait} сек.`, 'info');
+      } else {
+        toast(data.error || 'Не удалось начислить награду', 'bad');
+      }
+    } catch (err) {
+      toast('Ошибка награды', 'bad');
+    }
+  }
+
   /* ---------------- wiring ---------------- */
 
   function bindEvents() {
@@ -1285,6 +1412,11 @@
         });
         playSound('click');
       });
+    }
+
+    $('#btnShop').addEventListener('click', () => { playSound('click'); openShop(); });
+    if (el.shopModal) {
+      $('#btnShopClose').addEventListener('click', () => { el.shopModal.hidden = true; });
     }
 
     $('#btnPlay').addEventListener('click', () => {

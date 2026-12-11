@@ -7,7 +7,7 @@
   <meta name="description" content="Дурак онлайн — карточная игра для MAX. Быстрый матч, друзья, рейтинг.">
   <title>Дурак онлайн — MAX</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0820'/%3E%3Cpath d='M32 12c8 7 16 13 16 21a9 9 0 0 1-14 7l-2-2-2 2a9 9 0 0 1-14-7c0-8 8-14 16-21z' fill='%23f5c451'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="durak-styles.css?v=15">
+  <link rel="stylesheet" href="durak-styles.css?v=16">
 </head>
 <body>
   <div class="app" id="app">
@@ -78,6 +78,7 @@
           <div class="pill-row">
             <div class="pill"><span class="dot dot--live"></span><span id="onlineCount">0</span> онлайн</div>
             <button class="pill pill--link" id="btnInvite">Пригласить друга</button>
+            <button class="pill pill--link" id="btnShop">Магазин</button>
           </div>
 
           <div class="section-head">
@@ -271,6 +272,15 @@
       </div>
     </div>
 
+    <div class="modal" id="shopModal" hidden>
+      <div class="modal__card modal__card--shop">
+        <div class="eyebrow">Магазин</div>
+        <h2>Монеты, скины и бонусы</h2>
+        <div id="shopBody" class="shop-body">Загрузка…</div>
+        <button class="btn btn--ghost" id="btnShopClose">Закрыть</button>
+      </div>
+    </div>
+
     <div class="modal" id="leaveModal" hidden>
       <div class="modal__card">
         <h2>Выйти из-за стола?</h2>
@@ -299,6 +309,6 @@
   </div>
 
   <script src="https://st.max.ru/js/max-web-app.js" async></script>
-  <script src="durak-app.js?v=13" defer></script>
+  <script src="durak-app.js?v=14" defer></script>
 </body>
 </html>

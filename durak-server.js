@@ -10,6 +10,7 @@ const { DurakGame } = require('./durak-engine');
 const { chooseBotAction, fallbackAction } = require('./durak-bot');
 const { Store, ACHIEVEMENTS, CARD_BACKS, publicProfile } = require('./durak-store');
 const { validateInitData, readInitDataUnsafe } = require('./max-auth');
+const { DurakAdmin } = require('./durak-admin');
 
 const PORT = Number(process.env.PORT || 8080);
 const BOT_TOKEN = String(process.env.MAX_BOT_TOKEN || '').trim();
@@ -21,6 +22,7 @@ const DISCONNECT_GRACE_MS = 60000;
 const EMOTES = ['Бито!', 'Ну и карта…', 'Ха-ха!', 'Реванш?', 'Думай быстрее', 'Красиво'];
 
 const store = new Store(DATA_FILE);
+const admin = new DurakAdmin(store, path.dirname(DATA_FILE));
 const wss = new WebSocketServer();
 
 const sessions = new Map();
@@ -178,6 +180,7 @@ function handleAuth(conn, msg) {
   sendRaw(conn, {
     t: 'auth_ok',
     ...profilePayload(uid),
+    httpToken: admin.signToken(uid),
     config: { botLink: BOT_LINK, demo: !BOT_TOKEN, verified },
   });
 
@@ -910,6 +913,210 @@ wss.on('connection', (conn) => {
   conn.on('close', () => handleDisconnect(conn));
 });
 
+const ADMIN_COOKIE = 'admin_sess';
+
+function parseCookies(req) {
+  const out = {};
+  const raw = String(req.headers.cookie || '');
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+function sendJson(res, code, data, headers = {}) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+  res.end(JSON.stringify(data));
+}
+
+function readJsonBody(req, limit = 1000000) {
+  return new Promise((resolve) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        req.destroy();
+        resolve(null);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
+      } catch (err) {
+        resolve(null);
+      }
+    });
+    req.on('error', () => resolve(null));
+  });
+}
+
+function requestBaseUrl(req) {
+  const proto = req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http');
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost';
+  return proto + '://' + host;
+}
+
+function isAdminRequest(req) {
+  return admin.verifyCookie(parseCookies(req)[ADMIN_COOKIE]);
+}
+
+async function handleHttp(req, res, url, pathname) {
+  const method = req.method || 'GET';
+
+  if (pathname === '/admin' || pathname === '/admin/') {
+    const file = path.join(PUBLIC_DIR, 'admin.html');
+    fs.readFile(file, (err, data) => {
+      if (err) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
+      res.end(data);
+    });
+    return true;
+  }
+
+  if (pathname === '/api/config' && method === 'GET') {
+    sendJson(res, 200, { botLink: BOT_LINK, demo: !BOT_TOKEN });
+    return true;
+  }
+
+  if (!pathname.startsWith('/api/')) return false;
+
+  if (pathname === '/api/shop' && method === 'GET') {
+    sendJson(res, 200, { ok: true, ...admin.publicShop() });
+    return true;
+  }
+
+  if (pathname === '/api/pay/create' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const uid = admin.verifyToken(body && body.token);
+    if (!uid) {
+      sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      return true;
+    }
+    try {
+      const out = await admin.createPayment(uid, String((body && body.packId) || ''), requestBaseUrl(req));
+      sendJson(res, 200, out);
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err.message });
+    }
+    return true;
+  }
+
+  if (pathname === '/api/pay/webhook' && method === 'POST') {
+    const body = await readJsonBody(req);
+    try {
+      const out = await admin.handleWebhook(body || {});
+      sendJson(res, 200, out);
+    } catch (err) {
+      sendJson(res, 200, { ok: false });
+    }
+    return true;
+  }
+
+  if (pathname === '/api/pay/status' && method === 'GET') {
+    const uid = admin.verifyToken(url.searchParams.get('token'));
+    if (!uid) {
+      sendJson(res, 401, { ok: false });
+      return true;
+    }
+    const id = url.searchParams.get('id');
+    const purchase = admin.purchases.find((x) => x.id === id && x.uid === uid);
+    sendJson(res, 200, {
+      ok: true,
+      status: purchase ? purchase.status : 'unknown',
+      balance: admin.balance(uid),
+      coins: purchase ? purchase.coins : 0,
+    });
+    return true;
+  }
+
+  if (pathname === '/api/ads/reward' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const uid = admin.verifyToken(body && body.token);
+    if (!uid) {
+      sendJson(res, 401, { ok: false });
+      return true;
+    }
+    try {
+      sendJson(res, 200, admin.adReward(uid));
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err.message });
+    }
+    return true;
+  }
+
+  if (pathname === '/api/admin/login' && method === 'POST') {
+    const ip = req.socket.remoteAddress || 'unknown';
+    if (admin.tooManyAttempts(ip)) {
+      sendJson(res, 429, { ok: false, error: 'Слишком много попыток' });
+      return true;
+    }
+    const body = await readJsonBody(req);
+    if (!admin.checkPassword(body && body.password)) {
+      sendJson(res, 403, { ok: false, error: 'Неверный пароль' });
+      return true;
+    }
+    const secure = String(req.headers['x-forwarded-proto'] || '').includes('https') || Boolean(req.socket.encrypted);
+    res.setHeader('Set-Cookie', ADMIN_COOKIE + '=' + admin.cookieValue() + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=' + 7 * 86400 + (secure ? '; Secure' : ''));
+    sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  if (pathname === '/api/admin/logout' && method === 'POST') {
+    res.setHeader('Set-Cookie', ADMIN_COOKIE + '=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+    sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  if (pathname === '/api/admin/me') {
+    sendJson(res, 200, { ok: true, authed: isAdminRequest(req) });
+    return true;
+  }
+
+  if (pathname.startsWith('/api/admin/')) {
+    if (!isAdminRequest(req)) {
+      sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      return true;
+    }
+    if (pathname === '/api/admin/stats') {
+      sendJson(res, 200, { ok: true, ...admin.stats(onlineCount) });
+      return true;
+    }
+    if (pathname === '/api/admin/settings' && method === 'GET') {
+      sendJson(res, 200, { ok: true, settings: admin.adminSettings() });
+      return true;
+    }
+    if (pathname === '/api/admin/settings' && method === 'POST') {
+      const body = await readJsonBody(req);
+      try {
+        sendJson(res, 200, { ok: true, settings: admin.updateSettings(body || {}) });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return true;
+    }
+    if (pathname === '/api/admin/users') {
+      sendJson(res, 200, { ok: true, users: admin.listUsers(200) });
+      return true;
+    }
+    if (pathname === '/api/admin/purchases') {
+      sendJson(res, 200, { ok: true, purchases: admin.listPurchases(200) });
+      return true;
+    }
+  }
+
+  sendJson(res, 404, { ok: false, error: 'not found' });
+  return true;
+}
+
 function serveStatic(req, res) {
   const url = new URL(req.url, 'http://localhost');
   let pathname;
@@ -921,6 +1128,10 @@ function serveStatic(req, res) {
     return;
   }
   if (pathname === '/' || pathname === '') pathname = '/index.html';
+  if (pathname === '/admin' || pathname === '/admin/' || pathname.startsWith('/api/')) {
+    handleHttp(req, res, url, pathname).catch(() => { try { res.writeHead(500); res.end('error'); } catch (err) {} });
+    return;
+  }
   if (pathname === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ ok: true, online: onlineCount(), rooms: rooms.size, uptime: process.uptime() }));

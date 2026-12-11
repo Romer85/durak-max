@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Админка — Дурак онлайн</title>
+<style>
+:root{--bg:#0b0814;--card:#151022;--stroke:#2a2140;--gold:#f2b64a;--text:#f4f1ff;--muted:#9b93b5;--green:#54d68a;--red:#ff6f7d}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#241445 0%,var(--bg) 60%);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+a{color:var(--gold)}
+.wrap{max-width:1120px;margin:0 auto;padding:22px 16px 60px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;letter-spacing:.3px}
+.logo i{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:linear-gradient(180deg,#ffe39a,#f2b64a);color:#1a1205;font-style:normal}
+.pill{font-size:12px;color:var(--muted);border:1px solid var(--stroke);padding:6px 10px;border-radius:999px}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.012));border:1px solid var(--stroke);border-radius:18px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.35)}
+.grid{display:grid;gap:14px}
+.stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.stat{padding:16px;border-radius:16px;background:rgba(255,255,255,.03);border:1px solid var(--stroke)}
+.stat b{display:block;font-size:26px;margin-bottom:2px}
+.stat span{color:var(--muted);font-size:12px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 16px}
+.tab{padding:9px 16px;border-radius:999px;border:1px solid var(--stroke);background:transparent;color:var(--muted);font:inherit;font-weight:700;cursor:pointer}
+.tab.on{background:linear-gradient(180deg,#ffe39a,#f2b64a);color:#1a1205;border-color:transparent}
+h2{font-size:16px;margin:0 0 12px}
+h3{font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:18px 0 8px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--stroke);background:#0f0b19;color:var(--text);font:inherit;outline:none}
+input:focus,select:focus,textarea:focus{border-color:rgba(242,182,74,.6)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.btn{padding:10px 16px;border-radius:11px;border:1px solid transparent;font:inherit;font-weight:800;cursor:pointer;background:linear-gradient(180deg,#ffe39a,#f2b64a);color:#1a1205}
+.btn.ghost{background:transparent;border-color:var(--stroke);color:var(--text)}
+.btn.small{padding:6px 10px;font-size:12px}
+.btn.danger{background:#3a1620;color:#ff9aa5;border-color:#5a2230}
+.btn:disabled{opacity:.5;cursor:default}
+.table{width:100%;border-collapse:collapse;font-size:13px}
+.table th,.table td{text-align:left;padding:9px 8px;border-bottom:1px solid rgba(255,255,255,.06)}
+.table th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+.muted{color:var(--muted)}
+.good{color:var(--green)}.bad{color:var(--red)}
+.hint{font-size:12px;color:var(--muted);margin-top:8px}
+.login{max-width:380px;margin:14vh auto 0}
+.login .card{padding:26px}
+h1{font-size:22px;margin:0 0 4px}
+.hidden{display:none!important}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1d1730;border:1px solid var(--stroke);padding:12px 18px;border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.5);font-weight:600;z-index:50}
+.toast.bad{border-color:#5a2230;color:#ffb3bb}
+.toolbar{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+.packs td input{min-width:70px}
+.packs td:first-child input{min-width:140px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"><i>♠</i> Дурак онлайн <span class="pill">админка</span></div>
+    <div id="headActions" class="hidden">
+      <button class="btn ghost small" id="btnRefresh">Обновить</button>
+      <button class="btn ghost small" id="btnLogout">Выйти</button>
+    </div>
+  </header>
+
+  <div id="loginView" class="login">
+    <div class="card">
+      <h1>Вход в админку</h1>
+      <p class="muted" style="margin-top:4px">Пароль задаётся на сервере (ADMIN_PASSWORD).</p>
+      <label for="pw">Пароль</label>
+      <input id="pw" type="password" autocomplete="current-password" placeholder="••••••••">
+      <div class="toolbar"><button class="btn" id="btnLogin">Войти</button></div>
+      <div class="hint" id="loginHint"></div>
+    </div>
+  </div>
+
+  <div id="appView" class="hidden">
+    <div class="tabs">
+      <button class="tab on" data-tab="overview">Обзор</button>
+      <button class="tab" data-tab="settings">Настройки</button>
+      <button class="tab" data-tab="shop">Магазин</button>
+      <button class="tab" data-tab="users">Игроки</button>
+      <button class="tab" data-tab="purchases">Покупки</button>
+    </div>
+
+    <section id="tab-overview">
+      <div class="grid stats" id="stats"></div>
+      <div class="card" style="margin-top:14px">
+        <h2>Последние покупки</h2>
+        <div id="recentPurchases" class="muted">Загрузка…</div>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="hidden">
+      <div class="card">
+        <h2>Платежи</h2>
+        <div class="row">
+          <div>
+            <label>Провайдер</label>
+            <select id="payProvider">
+              <option value="none">Выключены</option>
+              <option value="test">Тестовый режим (без денег)</option>
+              <option value="yookassa">ЮKassa</option>
+            </select>
+          </div>
+          <div>
+            <label>Shop ID (ЮKassa)</label>
+            <input id="payShopId" placeholder="123456">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label>Секретный ключ (ЮKassa)</label>
+            <input id="paySecret" placeholder="Не задан" autocomplete="off">
+          </div>
+          <div>
+            <label>URL возврата после оплаты</label>
+            <input id="payReturn" placeholder="https://durak-max.bothost.tech/?pay=ok">
+          </div>
+        </div>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:14px">
+          <input id="payTest" type="checkbox" style="width:auto"> Разрешить тестовые покупки без оплаты
+        </label>
+        <div class="hint">Секрет хранится на сервере и не отдаётся в браузер. Для ЮKassa укажите shopId и секретный ключ, вебхук: <code>/api/pay/webhook</code>.</div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h2>Rewarded-реклама</h2>
+        <div class="row3">
+          <div>
+            <label>Сеть</label>
+            <select id="adsNetwork">
+              <option value="demo">Демо (без сети)</option>
+              <option value="yandex">Яндекс РСЯ</option>
+              <option value="vk">VK Ads</option>
+              <option value="custom">Своя сеть</option>
+            </select>
+          </div>
+          <div>
+            <label>Монет за просмотр</label>
+            <input id="adsReward" type="number" min="1" max="5000">
+          </div>
+          <div>
+            <label>Просмотров в день</label>
+            <input id="adsLimit" type="number" min="1" max="50">
+          </div>
+        </div>
+        <label>Пауза между просмотрами, сек</label>
+        <input id="adsCooldown" type="number" min="10" max="3600">
+        <div class="hint">Начисление проверяется на сервере: лимит в день и пауза. Для реальной сети подключите SDK на клиенте и подтверждение показа.</div>
+        <div class="toolbar"><button class="btn" id="btnSaveSettings">Сохранить настройки</button></div>
+      </div>
+    </section>
+
+    <section id="tab-shop" class="hidden">
+      <div class="card">
+        <h2>Пакеты монет</h2>
+        <table class="table packs" id="packsTable">
+          <thead><tr><th>Название</th><th>Монет</th><th>Цена, ₽</th><th>Вкл.</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="toolbar">
+          <button class="btn ghost small" id="btnAddPack">+ Пакет</button>
+          <button class="btn" id="btnSavePacks">Сохранить пакеты</button>
+        </div>
+        <div class="hint">Скины карт продаются за монеты (цены заданы в коде: classic/gold/neon/royal).</div>
+      </div>
+    </section>
+
+    <section id="tab-users" class="hidden">
+      <div class="card">
+        <h2>Игроки</h2>
+        <div id="usersTable" class="muted">Загрузка…</div>
+      </div>
+    </section>
+
+    <section id="tab-purchases" class="hidden">
+      <div class="card">
+        <h2>Покупки</h2>
+        <div id="purchasesTable" class="muted">Загрузка…</div>
+      </div>
+    </section>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+<script>
+(function(){
+  const $ = (s) => document.querySelector(s);
+  let settings = null;
+
+  function toast(text, bad){
+    const t = $('#toast');
+    t.textContent = text;
+    t.className = 'toast' + (bad ? ' bad' : '');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.add('hidden'), 3200);
+  }
+
+  async function api(path, opts){
+    const res = await fetch(path, { credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, ...(opts || {}) });
+    let data = {};
+    try { data = await res.json(); } catch(e){}
+    if (res.status === 401) { showLogin(); throw new Error('unauthorized'); }
+    if (!res.ok) throw new Error(data.error || 'Ошибка');
+    return data;
+  }
+
+  function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+  function showLogin(){ $('#loginView').classList.remove('hidden'); $('#appView').classList.add('hidden'); $('#headActions').classList.add('hidden'); }
+  function showApp(){ $('#loginView').classList.add('hidden'); $('#appView').classList.remove('hidden'); $('#headActions').classList.remove('hidden'); }
+
+  $('#btnLogin').onclick = async () => {
+    const password = $('#pw').value;
+    if (!password) return;
+    try {
+      await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password }) });
+      $('#pw').value = '';
+      showApp();
+      await refreshAll();
+    } catch (err) { $('#loginHint').textContent = err.message; setTimeout(() => $('#loginHint').textContent = '', 4000); }
+  };
+  $('#pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btnLogin').click(); });
+
+  $('#btnLogout').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); showLogin(); };
+  $('#btnRefresh').onclick = () => refreshAll();
+
+  document.querySelectorAll('.tab').forEach((tab) => {
+    tab.onclick = () => {
+      document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t === tab));
+      ['overview','settings','shop','users','purchases'].forEach((name) => {
+        const sec = $('#tab-' + name);
+        if (sec) sec.classList.toggle('hidden', name !== tab.dataset.tab);
+      });
+    };
+  });
+
+  async function refreshAll(){
+    try {
+      const stats = await api('/api/admin/stats');
+      renderStats(stats);
+      renderRecent(stats);
+      settings = stats.settings;
+      renderSettings(settings);
+      renderPacks(settings.packs);
+      const users = await api('/api/admin/users');
+      renderUsers(users.users);
+      const purchases = await api('/api/admin/purchases');
+      renderPurchases(purchases.purchases);
+    } catch (err) { if (err.message !== 'unauthorized') toast(err.message, true); }
+  }
+
+  function renderStats(s){
+    const cards = [
+      ['Игроков', s.players], ['Онлайн', s.online], ['Активных за сутки', s.active24],
+      ['Матчей', s.games], ['Выручка, ₽', s.revenue], ['Покупок', s.purchases], ['Реклам сегодня', s.adsToday],
+    ];
+    $('#stats').innerHTML = cards.map(([label,value]) => '<div class="stat"><b>' + esc(value) + '</b><span>' + esc(label) + '</span></div>').join('');
+  }
+
+  function renderRecent(s){
+    const list = (s.recent || []);
+    if (!list.length) { $('#recentPurchases').textContent = 'Покупок пока нет.'; return; }
+    $('#recentPurchases').innerHTML = '<table class="table"><thead><tr><th>Дата</th><th>Игрок</th><th>Пакет</th><th>Сумма</th></tr></thead><tbody>' +
+      list.map((p) => '<tr><td>' + new Date(p.createdAt).toLocaleString('ru') + '</td><td>' + esc(p.uid) + '</td><td>' + esc(p.title) + '</td><td>' + esc(p.price) + ' ₽</td></tr>').join('') + '</tbody></table>';
+  }
+
+  function renderSettings(s){
+    $('#payProvider').value = s.payments.provider;
+    $('#payShopId').value = s.payments.shopId || '';
+    $('#paySecret').value = '';
+    $('#paySecret').placeholder = s.payments.secretSet ? 'Ключ задан (оставьте пустым, чтобы не менять)' : 'Не задан';
+    $('#payReturn').value = s.payments.returnUrl || '';
+    $('#payTest').checked = Boolean(s.payments.testMode);
+    $('#adsNetwork').value = s.ads.network;
+    $('#adsReward').value = s.ads.rewardCoins;
+    $('#adsLimit').value = s.ads.dailyLimit;
+    $('#adsCooldown').value = s.ads.cooldownSec;
+  }
+
+  function renderPacks(packs){
+    $('#packsTable tbody').innerHTML = packs.map((p) => '<tr>' +
+      '<td><input data-k="title" value="' + esc(p.title) + '"></td>' +
+      '<td><input data-k="coins" type="number" value="' + esc(p.coins) + '"></td>' +
+      '<td><input data-k="price" type="number" value="' + esc(p.price) + '"></td>' +
+      '<td><input data-k="active" type="checkbox" style="width:auto" ' + (p.active ? 'checked' : '') + '></td>' +
+      '<td><button class="btn danger small" data-del>×</button></td></tr>').join('');
+  }
+
+  function collectPacks(){
+    return [...document.querySelectorAll('#packsTable tbody tr')].map((row) => {
+      const get = (k) => row.querySelector('[data-k="' + k + '"]');
+      return {
+        id: '',
+        title: get('title').value.trim(),
+        coins: Number(get('coins').value) || 1,
+        price: Number(get('price').value) || 1,
+        active: get('active').checked,
+      };
+    });
+  }
+
+  function payload(){
+    const secret = $('#paySecret').value.trim();
+    return {
+      payments: {
+        provider: $('#payProvider').value,
+        shopId: $('#payShopId').value.trim(),
+        secret: secret || undefined,
+        testMode: $('#payTest').checked,
+        returnUrl: $('#payReturn').value.trim(),
+      },
+      ads: {
+        network: $('#adsNetwork').value,
+        rewardCoins: Number($('#adsReward').value) || 20,
+        dailyLimit: Number($('#adsLimit').value) || 5,
+        cooldownSec: Number($('#adsCooldown').value) || 60,
+      },
+    };
+  }
+
+  $('#btnSaveSettings').onclick = async () => {
+    try {
+      const out = await api('/api/admin/settings', { method: 'POST', body: JSON.stringify(payload()) });
+      settings = out.settings;
+      renderSettings(settings);
+      toast('Настройки сохранены');
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $('#btnSavePacks').onclick = async () => {
+    try {
+      const body = { ...payload(), packs: collectPacks() };
+      const out = await api('/api/admin/settings', { method: 'POST', body: JSON.stringify(body) });
+      settings = out.settings;
+      renderPacks(settings.packs);
+      toast('Пакеты сохранены');
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $('#btnAddPack').onclick = () => {
+    const packs = collectPacks();
+    packs.push({ title: 'Новый пакет', coins: 100, price: 99, active: true });
+    renderPacks(packs);
+  };
+
+  $('#packsTable').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-del]');
+    if (!btn) return;
+    btn.closest('tr').remove();
+  });
+
+  function renderUsers(users){
+    if (!users.length) { $('#usersTable').textContent = 'Пока никого.'; return; }
+    $('#usersTable').innerHTML = '<table class="table"><thead><tr><th>Имя</th><th>Монеты</th><th>Рейтинг</th><th>Матчи</th><th>Побед</th><th>Был</th></tr></thead><tbody>' +
+      users.map((u) => '<tr><td>' + esc(u.name) + '</td><td>' + esc(u.coins) + '</td><td>' + esc(u.rating) + '</td><td>' + esc(u.games) + '</td><td>' + esc(u.wins) + '</td><td>' + (u.lastSeen ? new Date(u.lastSeen).toLocaleDateString('ru') : '—') + '</td></tr>').join('') + '</tbody></table>';
+  }
+
+  function renderPurchases(list){
+    if (!list.length) { $('#purchasesTable').textContent = 'Покупок пока нет.'; return; }
+    $('#purchasesTable').innerHTML = '<table class="table"><thead><tr><th>Дата</th><th>Игрок</th><th>Пакет</th><th>Монет</th><th>Сумма</th><th>Статус</th></tr></thead><tbody>' +
+      list.map((p) => '<tr><td>' + new Date(p.createdAt).toLocaleString('ru') + '</td><td>' + esc(p.uid) + '</td><td>' + esc(p.title) + '</td><td>' + esc(p.coins) + '</td><td>' + esc(p.price) + ' ₽</td><td class="' + (p.status === 'succeeded' ? 'good' : 'muted') + '">' + esc(p.status) + '</td></tr>').join('') + '</tbody></table>';
+  }
+
+  (async () => {
+    try {
+      const me = await api('/api/admin/me');
+      if (me.authed) { showApp(); await refreshAll(); } else showLogin();
+    } catch (err) { showLogin(); }
+  })();
+})();
+</script>
+</body>
+</html>
