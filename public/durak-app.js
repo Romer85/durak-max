@@ -69,7 +69,7 @@
     trumpValue: $('#trumpValue'),
     deck: $('#deck'),
     deckCount: $('#deckCount'),
-    deckTrump: $('#deckTrump'),
+    deckTrumpCard: $('#deckTrumpCard'),
     discard: $('#discard'),
     table: $('#table'),
     hand: $('#hand'),
@@ -966,7 +966,6 @@
 
     el.trumpValue.textContent = SUIT[game.trump];
     el.trumpValue.classList.toggle('red', game.trump === 'h' || game.trump === 'd');
-    el.deckTrump.textContent = SUIT[game.trump];
 
     renderDeck(game);
     renderTable(game, room);
@@ -991,6 +990,15 @@
   function renderDeck(game) {
     el.deckCount.textContent = String(game.deck);
     el.deck.classList.toggle('is-empty', game.deck === 0);
+    const trump = game.trumpCard;
+    if (trump && el.deckTrumpCard) {
+      const file = `${trump.s}${CARD_FILES[trump.r] || trump.r}`;
+      const src = `/cards/${file}.png`;
+      if (el.deckTrumpCard.getAttribute('src') !== src) el.deckTrumpCard.setAttribute('src', src);
+      el.deckTrumpCard.hidden = false;
+    } else if (el.deckTrumpCard) {
+      el.deckTrumpCard.hidden = true;
+    }
     el.discard.textContent = String(game.discard);
   }
 
