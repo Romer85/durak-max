@@ -232,15 +232,46 @@
     osc.stop(start + duration + 0.02);
   }
 
+
+  function rustle(duration = 0.18, volume = 0.05, delay = 0) {
+    const ctx = audio();
+    if (!ctx) return;
+    const start = ctx.currentTime + delay;
+    const frames = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const buffer = ctx.createBuffer(1, frames, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < frames; i += 1) {
+      const t = i / frames;
+      const env = Math.sin(Math.PI * Math.min(1, t * 1.6)) * Math.pow(1 - t, 1.6);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2600, start);
+    filter.Q.setValueAtTime(0.8, start);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(volume, start);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(start);
+    src.stop(start + duration + 0.02);
+  }
+
   function playSound(name) {
     if (!S.sound) return;
     switch (name) {
       case 'card':
-        tone(190, 0.07, 'triangle', 0.05);
+        rustle(0.22, 0.06);
+        rustle(0.12, 0.03, 0.07);
+        tone(190, 0.05, 'triangle', 0.03);
         break;
       case 'beat':
-        tone(300, 0.06, 'square', 0.035);
-        tone(440, 0.05, 'triangle', 0.03, 0.03);
+        rustle(0.14, 0.045);
+        tone(300, 0.06, 'square', 0.03);
+        tone(440, 0.05, 'triangle', 0.025, 0.03);
         break;
       case 'click':
         tone(520, 0.04, 'sine', 0.03);
@@ -1845,6 +1876,7 @@
       if (go) {
         const target = go.dataset.go;
         if (target === 'game' && !S.room) return;
+        if (target === 'social') S.social.tab = 'clans';
         showScreen(target);
         return;
       }
