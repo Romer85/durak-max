@@ -2720,3 +2720,23 @@ img {
 }
 .table-size::-webkit-scrollbar { display: none; }
 .table-size .size-chip { flex: 0 0 auto; scroll-snap-align: start; }
+.table-size { justify-content: flex-start; }
+.mode-toggle {
+  display: block;
+  margin: -2px auto 14px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: .18s;
+}
+.mode-toggle.is-active {
+  color: #f2b64a;
+  border-color: rgba(242,182,74,.6);
+  background: rgba(242,182,74,.12);
+}

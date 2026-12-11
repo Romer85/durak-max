@@ -257,11 +257,12 @@ function destroyRoom(room) {
   }
 }
 
-function createRoom(mode, meta, uids, start, size) {
+function createRoom(mode, meta, uids, start, size, gameMode) {
   const room = {
     code: newCode(),
     mode,
     size: Number(size) || meta.length,
+    gameMode: gameMode === 'transfer' ? 'transfer' : 'classic',
     uids: uids.slice(),
     meta: meta.map((m) => ({ ...m })),
     connected: uids.map(() => true),
@@ -298,6 +299,7 @@ function startGame(room) {
   room.game = new DurakGame(
     room.meta.map((m) => ({ id: m.uid, name: m.name })),
     Math.random,
+    { mode: room.gameMode },
   );
   for (const meta of room.meta) {
     if (meta.bot) continue;
@@ -312,6 +314,7 @@ function roomView(room, idx) {
   return {
     code: room.code,
     mode: room.mode,
+    gameMode: room.gameMode || 'classic',
     status: room.result ? 'over' : room.game ? 'playing' : 'waiting',
     you: idx,
     waiting: !room.game,
@@ -470,13 +473,14 @@ function finishByForfeit(room, loserIdx) {
   settle(room);
 }
 
-function joinQueue(uid, rawSize) {
+function joinQueue(uid, rawSize, rawMode) {
   const size = [2, 3, 4, 5, 6].includes(Number(rawSize)) ? Number(rawSize) : 2;
+  const gameMode = rawMode === 'transfer' ? 'transfer' : 'classic';
   const session = sessions.get(uid);
   if (!session || !session.conn) return;
   if (session.roomCode) leaveRoom(uid);
   if (queue.some((entry) => entry.uid === uid)) return;
-  queue.push({ uid, size, since: Date.now() });
+  queue.push({ uid, size, gameMode, since: Date.now() });
   send(uid, { t: 'queue', status: 'searching', size });
   session.queueTimer = setTimeout(() => {
     if (queue.some((entry) => entry.uid === uid)) {
@@ -501,7 +505,8 @@ function tryMatch() {
   while (matchedAny) {
     matchedAny = false;
     for (const size of [2, 3, 4, 5, 6]) {
-      const group = queue.filter((entry) => entry.size === size);
+      for (const gameMode of ['classic', 'transfer']) {
+      const group = queue.filter((entry) => entry.size === size && entry.gameMode === gameMode);
       if (group.length < size) continue;
 
       for (let k = group.length - 1; k >= 0; k -= 1) {
@@ -537,16 +542,19 @@ function tryMatch() {
         bot: false,
       }));
       for (const entry of picked) send(entry.uid, { t: 'queue', status: 'matched', size });
-      const room = createRoom('pvp', meta, picked.map((entry) => entry.uid), true, size);
+      const room = createRoom('pvp', meta, picked.map((entry) => entry.uid), true, size, gameMode);
       broadcastRoom(room);
       matchedAny = true;
       break;
+      }
+      if (matchedAny) break;
     }
   }
 }
 
-function createFriendRoom(uid, rawSize) {
+function createFriendRoom(uid, rawSize, rawMode) {
   const size = [2, 3, 4, 5, 6].includes(Number(rawSize)) ? Number(rawSize) : 2;
+  const gameMode = rawMode === 'transfer' ? 'transfer' : 'classic';
   const session = sessions.get(uid);
   if (!session) return;
   removeFromQueue(uid);
@@ -558,8 +566,9 @@ function createFriendRoom(uid, rawSize) {
     [uid],
     false,
     size,
+    gameMode,
   );
-  send(uid, { t: 'room_created', code: room.code, size });
+  send(uid, { t: 'room_created', code: room.code, size, gameMode });
   broadcastRoom(room);
 }
 
@@ -607,8 +616,9 @@ function joinRoom(uid, rawCode) {
   broadcastRoom(room);
 }
 
-function startBotGame(uid, rawSize) {
+function startBotGame(uid, rawSize, rawMode) {
   const size = [2, 3, 4, 5, 6].includes(Number(rawSize)) ? Number(rawSize) : 2;
+  const gameMode = rawMode === 'transfer' ? 'transfer' : 'classic';
   const session = sessions.get(uid);
   if (!session) return;
   removeFromQueue(uid);
@@ -630,7 +640,7 @@ function startBotGame(uid, rawSize) {
       bot: true,
     });
   }
-  const room = createRoom('bot', meta, uids, false, size);
+  const room = createRoom('bot', meta, uids, false, size, gameMode);
   session.roomCode = room.code;
   startGame(room);
 }
@@ -861,20 +871,20 @@ wss.on('connection', (conn) => {
           sendRaw(conn, { t: 'pong', at: Date.now() });
           break;
         case 'queue':
-          joinQueue(uid, msg.size);
+          joinQueue(uid, msg.size, msg.gameMode);
           break;
         case 'cancel_queue':
           removeFromQueue(uid);
           send(uid, { t: 'queue', status: 'canceled' });
           break;
         case 'create_room':
-          createFriendRoom(uid, msg.size);
+          createFriendRoom(uid, msg.size, msg.gameMode);
           break;
         case 'join_room':
           joinRoom(uid, msg.code);
           break;
         case 'play_bot':
-          startBotGame(uid, msg.size);
+          startBotGame(uid, msg.size, msg.gameMode);
           break;
         case 'leave_room':
           leaveRoom(uid);

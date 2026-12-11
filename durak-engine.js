@@ -39,7 +39,7 @@ function beats(attack, defense, trump) {
 }
 
 class DurakGame {
-  constructor(players, rng = Math.random) {
+  constructor(players, rng = Math.random, options = {}) {
     if (!Array.isArray(players) || players.length < 2 || players.length > 6) {
       throw new Error('Нужно от двух до шести игроков');
     }
@@ -48,6 +48,7 @@ class DurakGame {
       name: p.name || `Игрок ${i + 1}`,
     }));
     this.rng = rng;
+    this.mode = options.mode === 'transfer' ? 'transfer' : 'classic';
     this.n = this.players.length;
     this.deck = shuffle(makeDeck(), rng);
     this.trumpCard = this.deck[0];
@@ -173,6 +174,8 @@ class DurakGame {
         return this._take(playerIdx);
       case 'pass':
         return this._pass(playerIdx);
+      case 'transfer':
+        return this._transfer(playerIdx, action.cardId);
       default:
         throw new Error('Неизвестное действие');
     }
@@ -261,6 +264,33 @@ class DurakGame {
     return true;
   }
 
+
+  _transfer(i, cardId) {
+    if (this.mode !== 'transfer') throw new Error('Перевод не включён');
+    if (i !== this.defender) throw new Error('Переводить может только защищающийся');
+    if (this.phase !== 'defend') throw new Error('Сейчас нельзя переводить');
+    if (!this.table.length) throw new Error('Нечего переводить');
+
+    const handIdx = this._handIndex(i, cardId);
+    if (handIdx < 0) throw new Error('Этой карты нет в руке');
+    const card = this.hands[i][handIdx];
+    const attackRanks = new Set(this.table.map((row) => row.a.r));
+    if (!attackRanks.has(card.r)) throw new Error('Переводить можно картой того же достоинства');
+
+    const next = this._nextActive(this.defender);
+    if (next === null || next === this.attacker) throw new Error('Переводить не на кого');
+
+    this.hands[i].splice(handIdx, 1);
+    this.table.push({ a: card, d: null });
+    this.moves += 1;
+    this._log(`${this._name(i)} переводит ${cardLabel(card)} на ${this._name(next)}`, 'good');
+    this.defender = next;
+    this.phase = 'defend';
+    this._resetToss();
+    this.maxTable = Math.min(6, Math.max(1, this.hands[next].length));
+    return true;
+  }
+
   _refill(playerIdx) {
     while (this.hands[playerIdx].length < 6 && this.deck.length > 0) {
       this.hands[playerIdx].push(this.deck.pop());
@@ -336,7 +366,7 @@ class DurakGame {
   }
 
   canFor(i) {
-    const can = { play: [], beat: [], take: false, pass: false, done: false };
+    const can = { play: [], beat: [], transfer: [], take: false, pass: false, done: false };
     if (this.over || !this.active[i]) return can;
 
     if (this.phase === 'attack' && this.tossOrder[this.tossPos] === i) {
@@ -353,6 +383,15 @@ class DurakGame {
 
     if (this.phase === 'defend' && i === this.defender) {
       can.take = true;
+      if (this.mode === 'transfer' && this.table.length && this.table.length < 6) {
+        const next = this._nextActive(this.defender);
+        if (next !== null && next !== this.attacker) {
+          const attackRanks = new Set(this.table.map((row) => row.a.r));
+          for (const card of this.hands[i]) {
+            if (attackRanks.has(card.r)) can.transfer.push(card.id);
+          }
+        }
+      }
       for (let index = 0; index < this.table.length; index += 1) {
         const row = this.table[index];
         if (row.d) continue;
@@ -394,6 +433,7 @@ class DurakGame {
       trump: this.trump,
       trumpCard: this.deck.length > 0 ? { ...this.trumpCard } : null,
       phase: this.phase,
+      mode: this.mode,
       turn: this.turnIndex,
       attacker: this.attacker,
       defender: this.defender,

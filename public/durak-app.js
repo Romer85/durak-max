@@ -24,6 +24,7 @@
     room: null,
     queue: null,
     tableSize: 2,
+    gameMode: 'classic',
     board: null,
     boards: {},
     boardPeriod: 'all',
@@ -566,6 +567,7 @@
         break;
       case 'room_created':
         if (msg.size) S.tableSize = Number(msg.size) || S.tableSize;
+        if (msg.gameMode) S.gameMode = msg.gameMode;
         showWaitRoom(msg.code);
         break;
       case 'board':
@@ -671,6 +673,7 @@
   }
 
   function renderHome() {
+    if (el.tableSize) el.tableSize.scrollLeft = 0;
     const p = S.profile;
     if (!p) return;
     el.homeName.textContent = p.name;
@@ -960,6 +963,7 @@
     const myTurn = game.turn === room.you;
     const playable = new Set(game.can ? game.can.play : []);
     const beatable = new Set((game.can && game.can.beat ? game.can.beat : []).map((pair) => pair.cardId));
+    const transferable = new Set(game.can && game.can.transfer ? game.can.transfer : []);
 
     const width = el.hand.clientWidth || window.innerWidth - 24;
     const styles = getComputedStyle(el.hand);
@@ -972,7 +976,7 @@
       const t = n === 1 ? 0 : (index / (n - 1) - 0.5) * 2;
       const rot = t * Math.min(14, 2 + n * 1.25);
       const dy = Math.abs(t) * Math.min(12, n * 1.3);
-      const canPlay = myTurn && (game.phase === 'defend' ? beatable.has(card.id) : playable.has(card.id));
+      const canPlay = myTurn && (game.phase === 'defend' ? (beatable.has(card.id) || transferable.has(card.id)) : playable.has(card.id));
       const dim = myTurn && !canPlay;
       const margin = index === 0 ? 0 : overlap;
       return `
@@ -1018,7 +1022,9 @@
         ? '<b>Ваш ход</b> · подкиньте карту или жмите «Бито»'
         : '<b>Ваш ход</b> · атакуйте';
     } else if (game.phase === 'defend') {
-      el.turnNote.innerHTML = '<b>Отражайтесь</b> · выберите карту или «Взять»';
+      el.turnNote.innerHTML = (game.can && game.can.transfer && game.can.transfer.length)
+        ? '<b>Отражайтесь</b> · можно перевести картой того же достоинства'
+        : '<b>Отражайтесь</b> · выберите карту или «Взять»';
     }
     if (myTurn && room.turnDeadline) {
       el.turnNote.insertAdjacentHTML('beforeend', ' <span class="turn-timer" id="turnTimer">—</span>');
@@ -1218,6 +1224,12 @@
     }
     const id = cardNode.dataset.card;
     if (game.phase === 'defend') {
+      const transfers = game.can && game.can.transfer ? game.can.transfer : [];
+      if (transfers.includes(id)) {
+        playSound('card');
+        sendAction({ type: 'transfer', cardId: id });
+        return;
+      }
       const options = (game.can.beat || []).filter((pair) => pair.cardId === id);
       if (!options.length) {
         nudge(cardNode);
@@ -1402,6 +1414,15 @@
   function bindEvents() {
     document.addEventListener('pointerdown', () => audio(), { once: true });
 
+    const modeBtn = document.getElementById('modeTransfer');
+    if (modeBtn) {
+      modeBtn.addEventListener('click', () => {
+        S.gameMode = S.gameMode === 'transfer' ? 'classic' : 'transfer';
+        modeBtn.classList.toggle('is-active', S.gameMode === 'transfer');
+        playSound('click');
+      });
+    }
+
     if (el.tableSize) {
       el.tableSize.addEventListener('click', (event) => {
         const chip = event.target.closest('[data-size]');
@@ -1431,12 +1452,12 @@
       el.queueSub.textContent = 'Обычно это занимает несколько секунд';
       el.btnQueueBot.hidden = true;
       el.btnCancelQueue.hidden = false;
-      wsSend({ t: 'queue', size: S.tableSize });
+      wsSend({ t: 'queue', size: S.tableSize, gameMode: S.gameMode });
     });
 
     $('#btnBot').addEventListener('click', () => {
       playSound('click');
-      wsSend({ t: 'play_bot', size: S.tableSize });
+      wsSend({ t: 'play_bot', size: S.tableSize, gameMode: S.gameMode });
     });
 
     $('#btnFriend').addEventListener('click', () => {
@@ -1447,7 +1468,7 @@
 
     $('#btnCreateRoom').addEventListener('click', () => {
       el.friendModal.hidden = true;
-      wsSend({ t: 'create_room', size: S.tableSize });
+      wsSend({ t: 'create_room', size: S.tableSize, gameMode: S.gameMode });
     });
 
     $('#btnJoinCode').addEventListener('click', () => {
