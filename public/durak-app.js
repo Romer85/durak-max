@@ -720,12 +720,12 @@
 
     const available = !p.daily || p.daily.last !== todayUtc();
     el.dailyCard.classList.toggle('is-done', !available);
-    el.dailyCta.textContent = available ? 'Забрать' : 'Готово';
+    el.dailyCta.textContent = available ? 'Смотреть' : 'Готово';
     const nextStreak = available
       ? (p.daily && p.daily.last === yesterdayUtc() ? p.daily.streak + 1 : 1)
       : p.daily.streak;
     el.dailyHint.textContent = available
-      ? `Бонус за вход: +${20 + Math.min(7, Math.max(1, nextStreak)) * 5} монет`
+      ? `Реклама за бонус: +${20 + Math.min(7, Math.max(1, nextStreak)) * 5} монет`
       : `Серия ${p.daily.streak} ${plural(p.daily.streak, 'день', 'дня', 'дней')} · завтра снова`;
 
     renderMiniBoard();
@@ -1672,12 +1672,15 @@
       el.friendModal.hidden = true;
     });
 
-    $('#dailyCard').addEventListener('click', () => {
+    $('#dailyCard').addEventListener('click', async () => {
       if (!S.profile) return;
       if (S.profile.daily && S.profile.daily.last === todayUtc()) {
         toast('Сегодняшний бонус уже получен', 'info');
         return;
       }
+      adOverlay(true);
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      adOverlay(false);
       wsSend({ t: 'daily' });
     });
 
