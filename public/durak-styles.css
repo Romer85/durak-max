@@ -2699,3 +2699,6 @@ img {
 .game.is-multi .opp-chip__avatar { width: 22px; height: 22px; flex-basis: 22px; }
 .game.is-multi .opp-chip__text b { max-width: 56px; font-size: 11px; }
 .game.is-multi .opp-chip__text span { font-size: 10px; }
+
+.table-size { flex-wrap: wrap; }
+
