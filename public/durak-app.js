@@ -1625,6 +1625,36 @@
 
   /* ---------------- wiring ---------------- */
 
+
+  function injectModalClose() {
+    document.querySelectorAll('.modal__card').forEach((card) => {
+      const modal = card.closest('.modal');
+      if (!modal || !modal.id || modal.id === 'queueModal') return;
+      if (card.querySelector('.modal__x')) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'modal__x';
+      btn.setAttribute('aria-label', 'Закрыть');
+      btn.textContent = '×';
+      btn.addEventListener('click', () => {
+        if (modal.id === 'waitModal') {
+          const cancel = document.getElementById('btnWaitCancel');
+          if (cancel) cancel.click();
+          else modal.hidden = true;
+          return;
+        }
+        if (modal.id === 'resultModal') {
+          const home = document.getElementById('btnResultHome');
+          if (home) home.click();
+          else modal.hidden = true;
+          return;
+        }
+        modal.hidden = true;
+      });
+      card.prepend(btn);
+    });
+  }
+
   function bindEvents() {
     document.addEventListener('pointerdown', () => audio(), { once: true });
 
@@ -1912,6 +1942,7 @@
 
   async function boot() {
     initConfetti();
+  injectModalClose();
     try {
       S.sound = localStorage.getItem('durak.sound') !== '0';
     } catch (err) {
