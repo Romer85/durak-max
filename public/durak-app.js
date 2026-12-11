@@ -93,6 +93,8 @@
     shopBody: $('#shopBody'),
     friendModal: $('#friendModal'),
     boardList: $('#boardList'),
+    playersList: $('#playersList'),
+    playersHint: $('#playersHint'),
     boardTabs: $('#boardTabs'),
     profAvatar: $('#profAvatar'),
     profName: $('#profName'),
@@ -640,6 +642,9 @@
         renderBoard();
         renderMiniBoard();
         break;
+      case 'players':
+        renderPlayers(msg.list || []);
+        break;
       case 'no_room':
         if (S.room) {
           S.room = null;
@@ -695,6 +700,7 @@
     renderHome();
     showScreen(S.room ? 'game' : 'home', { silent: true });
     requestBoard('all');
+    wsSend({ t: 'players' });
     setTimeout(() => el.splash.classList.add('is-hidden'), 40);
     updateMaxUi();
   }
@@ -710,7 +716,10 @@
     });
     $$('.tab').forEach((node) => node.classList.toggle('is-active', node.dataset.go === name));
     el.app.classList.toggle('is-playing', name === 'game');
-    if (name === 'board') requestBoard(S.boardPeriod);
+    if (name === 'board') {
+      requestBoard(S.boardPeriod);
+      wsSend({ t: 'players' });
+    }
     if (name === 'home') {
       renderHome();
       if (!S.boards.all) requestBoard('all');
@@ -826,8 +835,27 @@
     });
   }
 
-  /* ---------------- profile ---------------- */
+  function renderPlayers(list) {
+    if (!el.playersList) return;
+    if (el.playersHint) el.playersHint.textContent = list.length ? String(list.length) : '';
+    if (!list.length) {
+      el.playersList.innerHTML = '<div class="board-empty">Пока никого нет — позовите друга по ссылке из профиля.</div>';
+      return;
+    }
+    el.playersList.innerHTML = list.map((p) => `
+      <div class="board-row">
+        <span class="avatar avatar--sm" data-player-avatar="${esc(p.uid)}"></span>
+        <span class="board-row__name">${esc(p.name)}<span class="board-row__sub">${p.rating} рейтинг</span></span>
+        <button class="invite-btn" type="button" data-invite="${esc(p.uid)}">Позвать</button>
+      </div>
+    `).join('');
+    for (const p of list) {
+      const node = el.playersList.querySelector(`[data-player-avatar="${cssEscape(p.uid)}"]`);
+      if (node) setAvatar(node, p);
+    }
+  }
 
+  /* ---------------- profile ---------------- */
   function renderProfile() {
     const p = S.profile;
     if (!p) return;
@@ -1930,6 +1958,19 @@
       S.boardPeriod = tab.dataset.period;
       $$('.seg', el.boardTabs).forEach((node) => node.classList.toggle('is-active', node === tab));
       requestBoard(S.boardPeriod);
+    });
+
+    el.playersList.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-invite]');
+      if (!btn || btn.disabled) return;
+      playSound('click');
+      wsSend({ t: 'invite', to: btn.dataset.invite });
+      btn.disabled = true;
+      btn.textContent = 'Отправлено';
+      setTimeout(() => {
+        btn.disabled = false;
+        btn.textContent = 'Позвать';
+      }, 15000);
     });
 
     el.backsGrid.addEventListener('click', (event) => {

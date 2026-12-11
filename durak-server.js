@@ -57,6 +57,48 @@ function send(uid, payload) {
   if (session && session.conn) sendRaw(session.conn, payload);
 }
 
+const MAX_API = 'https://platform-api.max.ru';
+
+async function sendMaxMessage(uid, text) {
+  if (!BOT_TOKEN) return false;
+  const userId = String(uid || '').replace(/^max_/, '');
+  if (!/^\d+$/.test(userId)) return false;
+  const base = BOT_LINK || 'https://max.ru/se14609213_bot';
+  let url = base;
+  try {
+    const link = new URL(base);
+    link.searchParams.set('startapp', `inv_${String(uid).replace(/^max_/, '')}`);
+    url = link.toString();
+  } catch (err) {
+    /* keep base */
+  }
+  const body = {
+    text,
+    attachments: [
+      {
+        type: 'inline_keyboard',
+        payload: { buttons: [[{ type: 'link', text: 'Сесть за стол', url }]] },
+      },
+    ],
+  };
+  try {
+    const res = await fetch(`${MAX_API}/messages?user_id=${encodeURIComponent(userId)}`, {
+      method: 'POST',
+      headers: { Authorization: BOT_TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      console.error('[invite]', res.status, detail.slice(0, 200));
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('[invite]', err.message);
+    return false;
+  }
+}
+
 function toast(uid, text, kind = 'info') {
   send(uid, { t: 'toast', text, kind });
 }
@@ -720,6 +762,47 @@ function handleEmote(uid, msg) {
   }
 }
 
+function sendPlayers(uid) {
+  const list = [];
+  for (const [id, session] of sessions.entries()) {
+    if (id === uid || !session || !session.conn) continue;
+    const profile = store.get(id);
+    if (!profile) continue;
+    list.push({ uid: id, name: profile.name, rating: profile.rating || 0 });
+  }
+  list.sort((a, b) => b.rating - a.rating);
+  send(uid, { t: 'players', list: list.slice(0, 40) });
+}
+
+async function handleInvite(uid, msg) {
+  const to = String(msg.to || '');
+  const me = store.get(uid);
+  const target = store.get(to);
+  if (!me) return;
+  if (!target) {
+    toast(uid, 'Игрок не найден', 'bad');
+    return;
+  }
+  if (to === uid) {
+    toast(uid, 'Это ваша карточка', 'bad');
+    return;
+  }
+  const session = sessions.get(uid);
+  const now = Date.now();
+  if (session) {
+    if (now - (session.lastInviteAt || 0) < 15000) {
+      toast(uid, 'Подождите 15 секунд перед следующим приглашением', 'bad');
+      return;
+    }
+    session.lastInviteAt = now;
+  }
+  const ok = await sendMaxMessage(
+    to,
+    `${me.name} приглашает вас сыграть партию в «Дурак». Давай сыграем!`,
+  );
+  toast(uid, ok ? `Приглашение отправлено: ${target.name}` : 'Не удалось отправить приглашение', ok ? 'good' : 'bad');
+}
+
 function handleRematch(uid) {
   const room = roomOf(uid);
   if (!room || !room.result) return;
@@ -1040,6 +1123,12 @@ wss.on('connection', (conn) => {
           break;
         case 'leave_room':
           leaveRoom(uid);
+          break;
+        case 'players':
+          sendPlayers(uid);
+          break;
+        case 'invite':
+          handleInvite(uid, msg).catch((err) => console.error('[invite]', err.message));
           break;
         case 'action':
           handleAction(uid, msg);

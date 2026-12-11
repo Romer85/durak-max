@@ -1050,6 +1050,31 @@ img {
   font-size: 13px;
 }
 
+.players-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.invite-btn {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(245, 196, 81, 0.14);
+  border: 1px solid rgba(245, 196, 81, 0.35);
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.invite-btn:active {
+  transform: scale(0.97);
+}
+
+.invite-btn:disabled {
+  opacity: 0.5;
+}
+
 /* ---------- profile ---------- */
 
 .profile-hero {
