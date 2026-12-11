@@ -573,6 +573,9 @@
           myClan: msg.myClan || null,
           general: msg.general || [],
           tournaments: msg.tournaments || [],
+          clanCost: msg.clanCost || 0,
+          chatMinGames: msg.chatMinGames || 0,
+          clanChatMinGames: msg.clanChatMinGames || 0,
         };
         if (S.screen === 'social') renderSocial();
         break;
@@ -1452,6 +1455,8 @@
     if (tab === 'clans') root.innerHTML = renderClans();
     else if (tab === 'tours') root.innerHTML = renderTours();
     else root.innerHTML = renderChat();
+    const boxes = root.querySelectorAll('.chat-box');
+    boxes.forEach((box) => { box.scrollTop = box.scrollHeight; });
   }
 
   function renderClans() {
@@ -1539,17 +1544,38 @@
     if (act === 'clan-say') {
       const input = document.getElementById('clanText');
       const text = input ? input.value.trim() : '';
-      if (text) wsSend({ t: 'clan_say', id, text });
+      if (text) {
+        wsSend({ t: 'clan_say', id, text });
+        input.value = '';
+      }
       return;
     }
     if (act === 'chat-say') {
       const input = document.getElementById('chatText');
       const text = input ? input.value.trim() : '';
-      if (text) wsSend({ t: 'chat_say', text });
+      if (text) {
+        wsSend({ t: 'chat_say', text });
+        input.value = '';
+      }
       return;
     }
     if (act === 'tour-reg') { wsSend({ t: 'tour_register', id }); return; }
   }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    const target = event.target;
+    if (!target || !target.id) return;
+    if (target.id === 'chatText') {
+      event.preventDefault();
+      const btn = document.querySelector('[data-social-act="chat-say"]');
+      if (btn) btn.click();
+    } else if (target.id === 'clanText') {
+      event.preventDefault();
+      const btn = document.querySelector('[data-social-act="clan-say"]');
+      if (btn) btn.click();
+    }
+  });
 
   document.addEventListener('click', (event) => {
     const btn = event.target.closest('[data-social-act]');
