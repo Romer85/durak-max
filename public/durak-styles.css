@@ -298,6 +298,9 @@ img {
 .screen--game {
   padding: 0;
   overflow: hidden;
+  background:
+    radial-gradient(120% 85% at 50% 30%, rgba(255, 255, 255, 0.08), transparent 55%),
+    radial-gradient(140% 110% at 50% 45%, #1b8350 0%, #0f5c38 48%, #06301d 100%);
 }
 
 .screen--game.is-active {
@@ -407,16 +410,24 @@ img {
   width: 72px;
   height: 104px;
   margin-left: -36px;
-  border-radius: 10px;
-  background: linear-gradient(160deg, #fffefc 0%, #f1ecff 60%, #e4dcff 100%);
+  border-radius: 7px;
+  overflow: hidden;
+  background: #fffefc;
   box-shadow: 0 16px 34px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.8);
   color: #17112c;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 6px 7px;
+  padding: 0;
   font-weight: 800;
   line-height: 1;
+}
+
+.showcase__card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .showcase__card--left {
@@ -1503,11 +1514,11 @@ img {
   margin: 4px 0;
   padding: 8px 6px;
   border-radius: 26px;
-  border: 1px solid rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(0, 0, 0, 0.12);
   background:
-    radial-gradient(70% 60% at 50% 42%, rgba(45, 212, 167, 0.07), transparent 70%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
-  box-shadow: inset 0 24px 70px rgba(0, 0, 0, 0.28), inset 0 -24px 70px rgba(0, 0, 0, 0.24);
+    radial-gradient(70% 60% at 50% 42%, rgba(255, 255, 255, 0.06), transparent 70%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.18));
+  box-shadow: inset 0 24px 70px rgba(0, 0, 0, 0.22), inset 0 -24px 70px rgba(0, 0, 0, 0.2);
   overflow: hidden;
 }
 
@@ -1655,16 +1666,27 @@ img {
   position: relative;
   width: var(--cw);
   height: calc(var(--cw) * 1.44);
-  border-radius: calc(var(--cw) * 0.11);
-  background: linear-gradient(158deg, #fffefc 0%, #f5f1ff 52%, #e9e2ff 100%);
+  border-radius: calc(var(--cw) * 0.09);
+  background: #fffefc;
   box-shadow:
     0 5px 12px rgba(0, 0, 0, 0.42),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.85),
-    inset 0 -8px 14px rgba(110, 80, 190, 0.07);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.85);
   color: #17112c;
   flex: 0 0 auto;
   user-select: none;
+  overflow: hidden;
   transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+
+.card__img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  pointer-events: none;
 }
 
 .card__corner {

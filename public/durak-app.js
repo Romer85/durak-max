@@ -883,13 +883,13 @@
 
   /* ---------------- game render ---------------- */
 
+  const CARD_FILES = { 11: 'j', 12: 'q', 13: 'k', 14: 'a' };
+
   function cardMarkup(card, cls = '', tag = 'div') {
-    const red = card.s === 'h' || card.s === 'd';
     const attrs = tag === 'button' ? ` type="button" data-card="${card.id}"` : '';
-    return `<${tag} class="card ${red ? 'red' : ''} ${cls}"${attrs}>
-      <span class="card__corner"><b>${RANK[card.r]}</b><i>${SUIT[card.s]}</i></span>
-      <span class="card__pip">${SUIT[card.s]}</span>
-      <span class="card__corner card__corner--br"><b>${RANK[card.r]}</b><i>${SUIT[card.s]}</i></span>
+    const file = `${card.s}${CARD_FILES[card.r] || card.r}`;
+    return `<${tag} class="card ${cls}"${attrs}>
+      <img class="card__img" src="/cards/${file}.png" alt="${SUIT[card.s]}${RANK[card.r]}" draggable="false">
     </${tag}>`;
   }
 
