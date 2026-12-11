@@ -2796,7 +2796,7 @@ img {
   .screen .page { padding-bottom: 96px; }
 }
 .modal {
-  display: flex !important;
+  display: flex;
   align-items: center;
   justify-content: center;
   overflow-y: auto;
@@ -2830,3 +2830,5 @@ img {
   z-index: 6;
 }
 .modal__x:hover { background: rgba(255,255,255,.14); }
+
+.modal[hidden] { display: none !important; }
