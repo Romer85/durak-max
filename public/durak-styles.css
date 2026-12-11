@@ -2702,3 +2702,21 @@ img {
 
 .table-size { flex-wrap: wrap; }
 
+.table-size {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  padding: 4px 2px 8px;
+  margin: 0 0 10px;
+  max-width: 100%;
+  scroll-snap-type: x proximity;
+}
+.table-size::-webkit-scrollbar { display: none; }
+.table-size .size-chip { flex: 0 0 auto; scroll-snap-align: start; }
