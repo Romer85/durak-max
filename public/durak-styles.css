@@ -2691,3 +2691,11 @@ img {
 .ad-overlay__label { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: rgba(255,255,255,.5); }
 .ad-overlay__timer { font-size: 54px; font-weight: 800; color: #f2b64a; margin: 10px 0; }
 .ad-overlay__hint { font-size: 12px; color: rgba(255,255,255,.6); }
+.coins { cursor: pointer; transition: transform .15s, box-shadow .15s; }
+.coins:hover { box-shadow: 0 0 0 2px rgba(242,182,74,.35); }
+.coins:active { transform: scale(.96); }
+.game.is-multi .opp-row { gap: 5px; }
+.game.is-multi .opp-chip { padding: 3px 8px 3px 3px; gap: 5px; }
+.game.is-multi .opp-chip__avatar { width: 22px; height: 22px; flex-basis: 22px; }
+.game.is-multi .opp-chip__text b { max-width: 56px; font-size: 11px; }
+.game.is-multi .opp-chip__text span { font-size: 10px; }

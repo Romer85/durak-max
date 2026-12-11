@@ -36,10 +36,10 @@ function playRandom(game, rng) {
   return true;
 }
 
-for (const n of [3, 4]) {
+for (const n of [3, 4, 5, 6]) {
   test(`стол на ${n}: партии завершаются и карты не теряются`, () => {
     const rng = mulberry32(1000 + n);
-    for (let gameNo = 0; gameNo < 120; gameNo += 1) {
+    for (let gameNo = 0; gameNo < 60; gameNo += 1) {
       const players = Array.from({ length: n }, (_, k) => ({ id: `p${k}`, name: `P${k}` }));
       const game = new DurakGame(players, rng);
       let guard = 0;

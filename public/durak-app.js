@@ -1415,6 +1415,10 @@
     }
 
     $('#btnShop').addEventListener('click', () => { playSound('click'); openShop(); });
+    const coinsPill = document.getElementById('coinsPill');
+    if (coinsPill) {
+      coinsPill.addEventListener('click', () => { playSound('click'); openShop(); });
+    }
     if (el.shopModal) {
       $('#btnShopClose').addEventListener('click', () => { el.shopModal.hidden = true; });
     }

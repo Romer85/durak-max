@@ -471,7 +471,7 @@ function finishByForfeit(room, loserIdx) {
 }
 
 function joinQueue(uid, rawSize) {
-  const size = [2, 3, 4].includes(Number(rawSize)) ? Number(rawSize) : 2;
+  const size = [2, 3, 4, 5, 6].includes(Number(rawSize)) ? Number(rawSize) : 2;
   const session = sessions.get(uid);
   if (!session || !session.conn) return;
   if (session.roomCode) leaveRoom(uid);
@@ -500,7 +500,7 @@ function tryMatch() {
   let matchedAny = true;
   while (matchedAny) {
     matchedAny = false;
-    for (const size of [2, 3, 4]) {
+    for (const size of [2, 3, 4, 5, 6]) {
       const group = queue.filter((entry) => entry.size === size);
       if (group.length < size) continue;
 
@@ -546,7 +546,7 @@ function tryMatch() {
 }
 
 function createFriendRoom(uid, rawSize) {
-  const size = [2, 3, 4].includes(Number(rawSize)) ? Number(rawSize) : 2;
+  const size = [2, 3, 4, 5, 6].includes(Number(rawSize)) ? Number(rawSize) : 2;
   const session = sessions.get(uid);
   if (!session) return;
   removeFromQueue(uid);
@@ -608,14 +608,14 @@ function joinRoom(uid, rawCode) {
 }
 
 function startBotGame(uid, rawSize) {
-  const size = [2, 3, 4].includes(Number(rawSize)) ? Number(rawSize) : 2;
+  const size = [2, 3, 4, 5, 6].includes(Number(rawSize)) ? Number(rawSize) : 2;
   const session = sessions.get(uid);
   if (!session) return;
   removeFromQueue(uid);
   if (session.roomCode) leaveRoom(uid);
   const profile = store.get(uid);
   const code = newCode();
-  const botNames = ['Бот Аркадий', 'Бот Борис', 'Бот Виктор'];
+  const botNames = ['Бот Аркадий', 'Бот Борис', 'Бот Виктор', 'Бот Глеб', 'Бот Денис'];
   const meta = [{ uid, name: profile.name, avatar: profile.avatar, back: profile.back, rating: profile.rating, bot: false }];
   const uids = [uid];
   for (let k = 1; k < size; k += 1) {

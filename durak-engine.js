@@ -40,8 +40,8 @@ function beats(attack, defense, trump) {
 
 class DurakGame {
   constructor(players, rng = Math.random) {
-    if (!Array.isArray(players) || players.length < 2 || players.length > 4) {
-      throw new Error('Нужно от двух до четырёх игроков');
+    if (!Array.isArray(players) || players.length < 2 || players.length > 6) {
+      throw new Error('Нужно от двух до шести игроков');
     }
     this.players = players.map((p, i) => ({
       id: String(p.id),
