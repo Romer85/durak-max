@@ -1250,7 +1250,7 @@
     if (msg.status === 'searching') {
       el.queueModal.hidden = false;
       el.queueTitle.textContent = S.tableSize > 2 ? `Ищем стол на ${S.tableSize}` : 'Ищем соперника';
-      el.queueSub.textContent = 'Обычно это занимает несколько секунд';
+      el.queueSub.textContent = `Ищем соперников среди онлайн: ${S.online || 0}. Если никого не найдётся — предложим бота.`;
       el.btnQueueBot.hidden = true;
       el.btnCancelQueue.hidden = false;
     } else if (msg.status === 'empty') {
@@ -1517,7 +1517,7 @@
   function renderSocial() {
     const root = document.getElementById('socialRoot');
     if (!root) return;
-    const tab = S.social.tab || 'clans';
+    const tab = S.social.tab || 'tours';
     const tabs = document.querySelectorAll('#socialTabs [data-social]');
     tabs.forEach((t) => t.classList.toggle('is-active', t.dataset.social === tab));
     if (tab === 'clans') root.innerHTML = renderClans();

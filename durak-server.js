@@ -533,7 +533,7 @@ function joinQueue(uid, rawSize, rawMode) {
     if (queue.some((entry) => entry.uid === uid)) {
       send(uid, { t: 'queue', status: 'empty' });
     }
-  }, 9000);
+  }, 5000);
   tryMatch();
 }
 
