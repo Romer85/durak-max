@@ -163,8 +163,8 @@ class Store {
 
   upgradeLevel(profile) {
     const level = profile.level || 1;
-    const cost = level * 150;
-    if (profile.coins < cost) throw new Error('Не хватает монет на прокачку');
+    const cost = level * 50;
+    if (profile.coins < cost) throw new Error('Не хватает монет: нужно ' + cost + ', у вас ' + profile.coins);
     profile.coins -= cost;
     profile.level = level + 1;
     this.save();
