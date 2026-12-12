@@ -923,10 +923,34 @@ function handleChatSay(uid, msg) {
   }
 }
 
+function handleTourCreate(uid, msg) {
+  try {
+    const profile = store.get(uid);
+    if (!profile) return;
+    const tour = social.createTournament({
+      title: String((msg && msg.title) || '').trim() || `Турнир ${profile.name}`,
+      fee: Math.max(0, Math.round(Number(msg && msg.fee) || 0)),
+      size: [2, 3, 4, 5, 6].includes(Number(msg && msg.size)) ? Number(msg.size) : 2,
+      startsAt: Date.now() + 30 * 60 * 1000,
+    });
+    social.registerTournament(uid, tour.id);
+    toast(uid, 'Турнир создан, взнос списан', 'good');
+    send(uid, { t: 'tournaments', list: social.listTournaments() });
+    const session = sessions.get(uid);
+    if (session && session.conn) sendRaw(session.conn, { t: 'profile', ...profilePayload(uid) });
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
 function handleTourRegister(uid, msg) {
   try {
     social.registerTournament(uid, String((msg && msg.id) || ''));
     toast(uid, 'Вы записаны в турнир', 'good');
+    const tour = social.data.tournaments.find((t) => t.id === String((msg && msg.id) || ''));
+    if (tour && tour.status === 'upcoming' && tour.participants.length >= tour.size) {
+      startTournamentRooms(tour.id);
+    }
     send(uid, { t: 'tournaments', list: social.listTournaments() });
     sendRaw(sessions.get(uid).conn, { t: 'profile', ...profilePayload(uid) });
   } catch (err) {
@@ -1161,6 +1185,9 @@ wss.on('connection', (conn) => {
           break;
         case 'chat_say':
           handleChatSay(uid, msg);
+          break;
+        case 'tour_create':
+          handleTourCreate(uid, msg);
           break;
         case 'tour_register':
           handleTourRegister(uid, msg);

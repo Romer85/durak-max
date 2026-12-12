@@ -1582,7 +1582,14 @@
         ${canReg ? `<button class="btn btn--primary small" data-social-act="tour-reg" data-id="${t.id}">Записаться</button>` : ''}
       </div>`;
     }).join('');
-    return `<div class="social-card"><h3>Турниры</h3>${rows || '<div class="muted">Турниров пока нет</div>'}</div>`;
+    return `<div class="social-card"><h3>Турниры</h3>
+      <div class="chat-input" style="flex-wrap:wrap">
+        <button class="btn btn--primary small" data-social-act="tour-create" data-fee="50">Создать · 50</button>
+        <button class="btn btn--glass small" data-social-act="tour-create" data-fee="100">100</button>
+        <button class="btn btn--glass small" data-social-act="tour-create" data-fee="500">500</button>
+      </div>
+      <div class="muted" style="margin:6px 0 10px">Создатель платит взнос, победитель забирает банк.</div>
+      ${rows || '<div class="muted">Турниров пока нет</div>'}</div>`;
   }
 
   function renderChat() {
@@ -1598,6 +1605,11 @@
   }
 
   function socialAct(act, id, node) {
+    if (act === 'tour-create') {
+      const fee = Number(node && node.dataset.fee) || 50;
+      wsSend({ t: 'tour_create', title: `Турнир на ${fee}`, fee, size: 2 });
+      return;
+    }
     if (act === 'clan-create') {
       const cost = Number(S.social.clanCost) || 100;
       const coins = (S.profile && S.profile.coins) || 0;
