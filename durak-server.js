@@ -57,27 +57,26 @@ function send(uid, payload) {
   if (session && session.conn) sendRaw(session.conn, payload);
 }
 
-const MAX_API = 'https://platform-api.max.ru';
+const MAX_API = String(process.env.MAX_API_URL || 'https://platform-api2.max.ru').replace(/\/+$/, '');
+const MAX_BOT_USERNAME = String(process.env.MAX_BOT_USERNAME || 'se14609213_bot').trim();
 
 async function sendMaxMessage(uid, text) {
   if (!BOT_TOKEN) return false;
   const userId = String(uid || '').replace(/^max_/, '');
   if (!/^\d+$/.test(userId)) return false;
-  const base = BOT_LINK || 'https://max.ru/se14609213_bot';
-  let url = base;
-  try {
-    const link = new URL(base);
-    link.searchParams.set('startapp', `inv_${String(uid).replace(/^max_/, '')}`);
-    url = link.toString();
-  } catch (err) {
-    /* keep base */
-  }
   const body = {
     text,
     attachments: [
       {
         type: 'inline_keyboard',
-        payload: { buttons: [[{ type: 'link', text: 'Сесть за стол', url }]] },
+        payload: {
+          buttons: [[{
+            type: 'open_app',
+            text: 'Сесть за стол',
+            web_app: MAX_BOT_USERNAME,
+            payload: `inv_${userId}`,
+          }]],
+        },
       },
     ],
   };
@@ -798,7 +797,7 @@ async function handleInvite(uid, msg) {
   }
   const ok = await sendMaxMessage(
     to,
-    `${me.name} приглашает вас сыграть партию в «Дурак». Давай сыграем!`,
+    `${me.name}: давай сыграем с тобой партию в «Дурак»!`,
   );
   toast(uid, ok ? `Приглашение отправлено: ${target.name}` : 'Не удалось отправить приглашение', ok ? 'good' : 'bad');
 }
