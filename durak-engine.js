@@ -270,6 +270,7 @@ class DurakGame {
     if (i !== this.defender) throw new Error('Переводить может только защищающийся');
     if (this.phase !== 'defend') throw new Error('Сейчас нельзя переводить');
     if (!this.table.length) throw new Error('Нечего переводить');
+    if (this.table.some((row) => row.d)) throw new Error('Переводить можно, пока ничего не отбито');
 
     const handIdx = this._handIndex(i, cardId);
     if (handIdx < 0) throw new Error('Этой карты нет в руке');
@@ -383,7 +384,7 @@ class DurakGame {
 
     if (this.phase === 'defend' && i === this.defender) {
       can.take = true;
-      if (this.mode === 'transfer' && this.table.length && this.table.length < 6) {
+      if (this.mode === 'transfer' && this.table.length && this.table.length < 6 && !this.table.some((row) => row.d)) {
         const next = this._nextActive(this.defender);
         if (next !== null && next !== this.attacker) {
           const attackRanks = new Set(this.table.map((row) => row.a.r));

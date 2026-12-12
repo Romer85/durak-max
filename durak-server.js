@@ -732,7 +732,7 @@ function handleAction(uid, msg) {
   if (idx < 0) return;
   const action = msg.a;
   if (!action || typeof action.type !== 'string') return;
-  if (!['play', 'beat', 'take', 'pass'].includes(action.type)) return;
+  if (!['play', 'beat', 'take', 'pass', 'transfer'].includes(action.type)) return;
   try {
     room.game.act(idx, {
       type: action.type,
