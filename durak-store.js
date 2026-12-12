@@ -29,6 +29,7 @@ const DEFAULT_PROFILE = {
   name: 'Игрок',
   avatar: '',
   rating: 1000,
+  level: 1,
   wins: 0,
   losses: 0,
   draws: 0,
@@ -160,6 +161,16 @@ class Store {
     return idx < 0 ? null : idx + 1;
   }
 
+  upgradeLevel(profile) {
+    const level = profile.level || 1;
+    const cost = level * 150;
+    if (profile.coins < cost) throw new Error('Не хватает монет на прокачку');
+    profile.coins -= cost;
+    profile.level = level + 1;
+    this.save();
+    return { level: profile.level, cost };
+  }
+
   addCoins(profile, amount) {
     profile.coins = Math.max(0, Math.round(profile.coins + amount));
     this.save();
@@ -179,7 +190,7 @@ class Store {
         profile.streak += 1;
         profile.bestStreak = Math.max(profile.bestStreak, profile.streak);
         profile.weeklyWins += 1;
-        coins = 12 + Math.min(5, profile.streak) * 2;
+        coins = 12 + Math.min(5, profile.streak) * 2 + (profile.level || 1) * 2;
       } else if (outcome === 'loss') {
         profile.losses += 1;
         profile.streak = 0;

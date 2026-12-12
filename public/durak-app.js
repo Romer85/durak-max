@@ -867,6 +867,8 @@
       <div class="stat"><b>${p.wins}</b><span>победы</span></div>
       <div class="stat"><b>${p.games}</b><span>матчи</span></div>
       <div class="stat"><b>${p.bestStreak}</b><span>серия</span></div>
+      <div class="stat"><b class="gold">${p.level || 1}</b><span>уровень</span></div>
+      <button class="btn btn--primary small" data-upgrade style="grid-column:1/-1;margin-top:8px">Прокачать уровень · ${(p.level || 1) * 150} монет</button>
     `;
 
     const unlocked = new Set(p.achievements || []);
@@ -2002,6 +2004,12 @@
     });
 
     $('#btnRetry').addEventListener('click', () => window.location.reload());
+
+    document.addEventListener('click', (event) => {
+      if (!event.target.closest('[data-upgrade]')) return;
+      playSound('click');
+      wsSend({ t: 'profile_upgrade' });
+    });
 
     window.addEventListener('online', () => {
       if (!S.connected) connect();

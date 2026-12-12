@@ -1201,6 +1201,18 @@ wss.on('connection', (conn) => {
         case 'board':
           handleBoard(uid, msg);
           break;
+        case 'profile_upgrade': {
+          const me = store.get(uid);
+          if (!me) break;
+          try {
+            const res = store.upgradeLevel(me);
+            toast(uid, 'Уровень ' + res.level + ': за победу теперь +' + res.level * 2 + ' монет', 'good');
+            sendRaw(conn, { t: 'profile', ...profilePayload(uid) });
+          } catch (err) {
+            toast(uid, err.message, 'bad');
+          }
+          break;
+        }
         case 'profile': {
           const payload = profilePayload(uid);
           if (payload) sendRaw(conn, { t: 'profile', ...payload });
