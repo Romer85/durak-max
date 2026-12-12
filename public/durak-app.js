@@ -1741,10 +1741,19 @@
       playSound('click');
       el.queueModal.hidden = false;
       el.queueTitle.textContent = S.tableSize > 2 ? `Ищем стол на ${S.tableSize}` : 'Ищем соперника';
-      el.queueSub.textContent = 'Обычно это занимает несколько секунд';
-      el.btnQueueBot.hidden = true;
+      el.queueSub.textContent = `Ищем соперников среди онлайн: ${S.online || 0}. Если никого не найдётся — предложим бота.`;
+      el.btnQueueBot.hidden = false;
       el.btnCancelQueue.hidden = false;
-      wsSend({ t: 'queue', size: S.tableSize, gameMode: S.gameMode });
+      const sent = wsSend({ t: 'queue', size: S.tableSize, gameMode: S.gameMode });
+      clearTimeout(S.queueFallback);
+      S.queueFallback = setTimeout(() => {
+        if (S.room || el.queueModal.hidden) return;
+        if (el.queueTitle.textContent === 'Пока никого') return;
+        el.queueTitle.textContent = 'Пока никого';
+        el.queueSub.textContent = sent ? 'Можно подождать или размяться с ботом.' : 'Нет связи с сервером. Можно размяться с ботом.';
+        el.btnQueueBot.hidden = false;
+        el.btnCancelQueue.hidden = true;
+      }, 6000);
     });
 
     $('#btnBot').addEventListener('click', () => {
