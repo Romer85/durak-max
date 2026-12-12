@@ -1769,7 +1769,7 @@
 
     $('#btnCreateRoom').addEventListener('click', () => {
       el.friendModal.hidden = true;
-      wsSend({ t: 'create_room', size: S.tableSize, gameMode: S.gameMode });
+      wsSend({ t: 'create_room', size: S.tableSize, gameMode: S.gameMode, password: (document.getElementById('roomPass') || {}).value || '' });
     });
 
     $('#btnJoinCode').addEventListener('click', () => {
@@ -1779,7 +1779,7 @@
         return;
       }
       el.friendModal.hidden = true;
-      wsSend({ t: 'join_room', code });
+      wsSend({ t: 'join_room', code, password: (document.getElementById('roomPass') || {}).value || '' });
     });
 
     $('#joinCode').addEventListener('keydown', (event) => {

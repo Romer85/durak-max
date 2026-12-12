@@ -599,7 +599,7 @@ function tryMatch() {
   }
 }
 
-function createFriendRoom(uid, rawSize, rawMode) {
+function createFriendRoom(uid, rawSize, rawMode, rawPass) {
   const size = [2, 3, 4, 5, 6].includes(Number(rawSize)) ? Number(rawSize) : 2;
   const gameMode = rawMode === 'transfer' ? 'transfer' : 'classic';
   const session = sessions.get(uid);
@@ -615,11 +615,13 @@ function createFriendRoom(uid, rawSize, rawMode) {
     size,
     gameMode,
   );
-  send(uid, { t: 'room_created', code: room.code, size, gameMode });
+  const password = String(rawPass || '').replace(/[^0-9]/g, '').slice(0, 4);
+  if (password) room.password = password;
+  send(uid, { t: 'room_created', code: room.code, size, gameMode, password: room.password || '' });
   broadcastRoom(room);
 }
 
-function joinRoom(uid, rawCode) {
+function joinRoom(uid, rawCode, rawPass) {
   const code = String(rawCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
   if (!code) {
     toast(uid, 'Введите код комнаты', 'bad');
@@ -632,6 +634,10 @@ function joinRoom(uid, rawCode) {
   }
   const session = sessions.get(uid);
   if (!session) return;
+  if (room.password && String(rawPass || '') !== room.password) {
+    toast(uid, 'Неверный пароль комнаты', 'bad');
+    return;
+  }
   removeFromQueue(uid);
 
   const existingIdx = room.uids.indexOf(uid);
@@ -1136,10 +1142,10 @@ wss.on('connection', (conn) => {
           send(uid, { t: 'queue', status: 'canceled' });
           break;
         case 'create_room':
-          createFriendRoom(uid, msg.size, msg.gameMode);
+          createFriendRoom(uid, msg.size, msg.gameMode, msg.password);
           break;
         case 'join_room':
-          joinRoom(uid, msg.code);
+          joinRoom(uid, msg.code, msg.password);
           break;
         case 'play_bot':
           startBotGame(uid, msg.size, msg.gameMode);
