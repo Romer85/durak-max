@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('./ws-server');
 const { DurakGame } = require('./durak-engine');
 const { chooseBotAction, fallbackAction } = require('./durak-bot');
-const { Store, ACHIEVEMENTS, CARD_BACKS, publicProfile } = require('./durak-store');
+const { Store, ACHIEVEMENTS, CARD_BACKS, TABLE_SKINS, TITLES, publicProfile } = require('./durak-store');
 const { validateInitData, readInitDataUnsafe } = require('./max-auth');
 const { DurakAdmin } = require('./durak-admin');
 const { Social } = require('./durak-social');
@@ -21,11 +21,16 @@ const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'durak-d
 const TURN_LIMIT_MS = 90000;
 const DISCONNECT_GRACE_MS = 60000;
 const WAITING_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
-const EMOTES = ['Бито!', 'Ну и карта…', 'Ха-ха!', 'Реванш?', 'Думай быстрее', 'Красиво'];
+const EMOTES = ['Бито!', 'Ну и карта…', 'Ха-ха!', 'Реванш?', 'Думай быстрее', 'Красиво', 'Хороший ход!', 'Повезло!', 'Беру!', 'Ещё по одной'];
 
 const store = new Store(DATA_FILE);
 const admin = new DurakAdmin(store, path.dirname(DATA_FILE));
+store.setSettingsProvider(() => admin.settings);
 const social = new Social(store, path.dirname(DATA_FILE), () => admin.settings.social);
+
+function features() {
+  return admin.settings.features;
+}
 const wss = new WebSocketServer();
 
 const sessions = new Map();
@@ -61,7 +66,7 @@ function send(uid, payload) {
 const MAX_API = String(process.env.MAX_API_URL || 'https://platform-api2.max.ru').replace(/\/+$/, '');
 const MAX_BOT_USERNAME = String(process.env.MAX_BOT_USERNAME || 'se14609213_bot').trim();
 
-async function sendMaxMessage(uid, text) {
+async function sendMaxMessage(uid, text, startPayload = '') {
   if (!BOT_TOKEN) return false;
   const userId = String(uid || '').replace(/^max_/, '');
   if (!/^\d+$/.test(userId)) return false;
@@ -75,7 +80,7 @@ async function sendMaxMessage(uid, text) {
             type: 'open_app',
             text: 'Сесть за стол',
             web_app: MAX_BOT_USERNAME,
-            payload: `inv_${userId}`,
+            payload: startPayload || `inv_${userId}`,
           }]],
         },
       },
@@ -119,8 +124,19 @@ function broadcastOnline() {
 function profilePayload(uid) {
   const profile = store.get(uid);
   if (!profile) return null;
+  const season = store.seasonView(profile);
+  const referrals = (profile.refUids || [])
+    .map((id) => store.get(id))
+    .filter(Boolean)
+    .map((p) => ({
+      uid: p.uid,
+      name: p.name,
+      games: p.games || 0,
+      rating: p.rating || 1000,
+      active: Boolean(p.refRewarded || (p.games || 0) > 0),
+    }));
   return {
-    profile: publicProfile(profile),
+    profile: { ...publicProfile(profile), league: season.league },
     achievements: ACHIEVEMENTS.map((a) => ({
       id: a.id,
       title: a.title,
@@ -136,6 +152,26 @@ function profilePayload(uid) {
       colors: b.colors,
       owned: profile.backs.includes(b.id),
     })),
+    tables: TABLE_SKINS.map((t) => ({
+      id: t.id,
+      title: t.title,
+      price: t.price,
+      colors: t.colors,
+      owned: profile.tables.includes(t.id),
+    })),
+    titles: TITLES.map((t) => ({
+      id: t.id,
+      title: t.title,
+      price: t.price,
+      owned: profile.titles.includes(t.id),
+      active: profile.title === t.id,
+      locked: Boolean((t.friends && profile.friends < t.friends) || (t.duelWins && profile.duelWins < t.duelWins)),
+    })),
+    quests: store.questView(profile),
+    pass: store.passView(profile),
+    season,
+    referrals,
+    features: admin.publicFeatures(),
     rank: store.rankOf(uid, 'all'),
     online: onlineCount(),
   };
@@ -225,16 +261,26 @@ function handleAuth(conn, msg) {
     t: 'auth_ok',
     ...profilePayload(uid),
     httpToken: admin.signToken(uid),
-    config: { botLink: BOT_LINK, demo: !BOT_TOKEN, verified },
+    config: { botLink: BOT_LINK, demo: !BOT_TOKEN, verified, features: admin.publicFeatures() },
   });
 
-  if (startParam.startsWith('ref_') && !profile.refBy) {
+  if (profile.seasonReward) {
+    const reward = profile.seasonReward;
+    profile.seasonReward = null;
+    store.save();
+    if (reward.coins > 0) {
+      toast(uid, `Награда за прошлый сезон: +${reward.coins} монет (${reward.icon} ${reward.league})`, 'good');
+    }
+  }
+
+  const refF = features().referral;
+  if (refF.enabled && startParam.startsWith('ref_') && !profile.refBy) {
     const refUid = startParam.slice(4);
     if (refUid !== uid && store.get(refUid)) {
       store.markReferred(profile, refUid);
-      store.creditReferral(refUid);
-      send(uid, { t: 'toast', text: 'Друг приглашён: +100 монет', kind: 'good' });
-      send(refUid, { t: 'toast', text: `${profile.name} пришёл по вашей ссылке: +100 монет`, kind: 'good' });
+      store.creditReferral(refUid, uid);
+      send(uid, { t: 'toast', text: `Друг приглашён: +${refF.welcomeCoins} монет`, kind: 'good' });
+      send(refUid, { t: 'toast', text: `${profile.name} пришёл по вашей ссылке: +${refF.signupBonus} монет. Ещё +${refF.firstGameBonus} после первой партии!`, kind: 'good' });
       const refSession = sessions.get(refUid);
       if (refSession && refSession.conn) {
         sendRaw(refSession.conn, { t: 'profile', ...profilePayload(refUid) });
@@ -297,9 +343,19 @@ function clearRoomTimers(room) {
   room.turnTimer = null;
 }
 
+function refundEscrow(room) {
+  if (!room || !room.escrow) return;
+  for (const [uid, amount] of Object.entries(room.escrow)) {
+    const profile = store.get(uid);
+    if (profile && amount > 0) store.addCoins(profile, amount);
+  }
+  room.escrow = null;
+}
+
 function destroyRoom(room) {
   clearRoomTimers(room);
   for (const timer of room.graceTimers || []) clearTimeout(timer);
+  refundEscrow(room);
   rooms.delete(room.code);
   for (const uid of room.uids) {
     const session = sessions.get(uid);
@@ -323,6 +379,9 @@ function createRoom(mode, meta, uids, start, size, gameMode) {
     botTimer: null,
     turnTimer: null,
     graceTimers: uids.map(() => null),
+    bet: 0,
+    escrow: null,
+    botDifficulty: null,
     createdAt: Date.now(),
     lastActivity: Date.now(),
   };
@@ -359,7 +418,7 @@ function startGame(room) {
     return Boolean(session && session.conn);
   });
   room.game = new DurakGame(
-    room.meta.map((m) => ({ id: m.uid, name: m.name })),
+    room.meta.map((m) => ({ id: m.uid, name: m.name, bot: Boolean(m.bot) })),
     Math.random,
     { mode: room.gameMode },
   );
@@ -393,6 +452,8 @@ function roomView(room, idx) {
     result: room.result ? { ...room.result, you: idx } : null,
     game: room.game ? room.game.getStateFor(idx) : null,
     turnDeadline: room.turnDeadline || null,
+    bet: room.bet || 0,
+    botDifficulty: room.botDifficulty || null,
   };
 }
 
@@ -431,9 +492,13 @@ function scheduleBot(room) {
   if (!game || game.over) return;
   const idx = game.turnIndex;
   if (idx === null || !room.meta[idx] || !room.meta[idx].bot) return;
+  const bf = features().bot;
+  const minMs = Math.max(0, Number(bf.thinkMinMs) || 350);
+  const maxMs = Math.max(minMs, Number(bf.thinkMaxMs) || 900);
+  const difficulty = room.botDifficulty || 'normal';
   room.botTimer = setTimeout(() => {
     if (room.game !== game || game.over) return;
-    const action = chooseBotAction(game, idx) || fallbackAction(game, idx);
+    const action = chooseBotAction(game, idx, difficulty) || fallbackAction(game, idx);
     if (!action) return;
     try {
       game.act(idx, action);
@@ -448,7 +513,7 @@ function scheduleBot(room) {
       }
     }
     afterAction(room);
-  }, 350 + Math.random() * 550);
+  }, minMs + Math.random() * (maxMs - minMs));
 }
 
 function scheduleTurn(room) {
@@ -484,9 +549,13 @@ function settle(room) {
     drawByLimit: Boolean(game.drawByLimit),
     forfeit: Boolean(room.forfeit),
     ranked,
+    bet: room.bet || 0,
+    duel: null,
+    doubled: new Array(size).fill(false),
     finishedAt: Date.now(),
     deltas: new Array(size).fill(0),
     coins: new Array(size).fill(0),
+    baseCoins: new Array(size).fill(0),
     unlocked: Array.from({ length: size }, () => []),
   };
 
@@ -501,9 +570,57 @@ function settle(room) {
       ? Math.round(others.reduce((sum, m) => sum + (m.rating || 1000), 0) / others.length)
       : profile.rating;
     const applied = store.applyResult(profile, oppRating, outcome, ranked);
+    const rec = store.recordMatch(profile, {
+      outcome,
+      ranked,
+      mode: room.mode,
+      players: size,
+      opp: others.map((m) => m.name).slice(0, 2).join(', '),
+      trump: game.trump,
+      delta: applied.delta,
+      coins: applied.coins,
+    });
+    if (rec && rec.refBonus) {
+      const refUid = rec.refBonus.uid;
+      toast(refUid, `Друг ${profile.name} сыграл первую партию: +${rec.refBonus.coins} монет`, 'good');
+      const refSession = sessions.get(refUid);
+      if (refSession && refSession.conn) {
+        sendRaw(refSession.conn, { t: 'profile', ...profilePayload(refUid) });
+      }
+    }
     result.deltas[i] = applied.delta;
     result.coins[i] = applied.coins;
+    result.baseCoins[i] = applied.coins;
     result.unlocked[i] = applied.unlocked;
+  }
+
+  // Банк дуэли: победитель забирает всё, при ничьей ставки возвращаются.
+  if (room.bet > 0 && room.escrow) {
+    const entries = Object.entries(room.escrow);
+    const pool = entries.reduce((sum, [, amount]) => sum + (Number(amount) || 0), 0);
+    if (game.draw) {
+      for (const [escrowUid, amount] of entries) {
+        const p = store.get(escrowUid);
+        if (p && amount > 0) {
+          store.addCoins(p, amount);
+          const idx = room.uids.indexOf(escrowUid);
+          if (idx >= 0) result.coins[idx] += amount;
+        }
+      }
+      result.duel = { bet: room.bet, pool, winner: null, refunded: true };
+    } else {
+      const winnerIdx = game.winner;
+      if (winnerIdx !== null && winnerIdx !== undefined && room.uids[winnerIdx]) {
+        const winnerProfile = store.get(room.uids[winnerIdx]);
+        if (winnerProfile) {
+          store.addCoins(winnerProfile, pool);
+          store.addDuelWin(winnerProfile);
+          result.coins[winnerIdx] += pool;
+        }
+      }
+      result.duel = { bet: room.bet, pool, winner: winnerIdx };
+    }
+    room.escrow = null;
   }
 
   room.result = result;
@@ -647,7 +764,7 @@ function tryMatch() {
   }
 }
 
-function createFriendRoom(uid, rawSize, rawMode, rawPass) {
+function createFriendRoom(uid, rawSize, rawMode, rawPass, rawBet) {
   const size = [2, 3, 4, 5, 6].includes(Number(rawSize)) ? Number(rawSize) : 2;
   const gameMode = rawMode === 'transfer' ? 'transfer' : 'classic';
   const session = sessions.get(uid);
@@ -655,6 +772,20 @@ function createFriendRoom(uid, rawSize, rawMode, rawPass) {
   removeFromQueue(uid);
   if (session.roomCode) leaveRoom(uid);
   const profile = store.get(uid);
+  if (!profile) return;
+  const duelF = features().duel;
+  let bet = 0;
+  if (duelF.enabled && size === 2) {
+    const wanted = Number(rawBet) || 0;
+    if ((duelF.bets || []).map(Number).includes(wanted)) bet = wanted;
+  }
+  if (bet > 0) {
+    if (profile.coins < bet) {
+      toast(uid, `Не хватает монет для дуэли на ${bet}`, 'bad');
+      return;
+    }
+    store.addCoins(profile, -bet);
+  }
   const room = createRoom(
     'pvp',
     [{ uid, name: profile.name, avatar: profile.avatar, back: profile.back, rating: profile.rating, bot: false }],
@@ -663,9 +794,11 @@ function createFriendRoom(uid, rawSize, rawMode, rawPass) {
     size,
     gameMode,
   );
+  room.bet = bet;
+  if (bet > 0) room.escrow = { [uid]: bet };
   const password = String(rawPass || '').replace(/[^0-9]/g, '').slice(0, 4);
   if (password) room.password = password;
-  send(uid, { t: 'room_created', code: room.code, size, gameMode, password: room.password || '' });
+  send(uid, { t: 'room_created', code: room.code, size, gameMode, password: room.password || '', bet });
   broadcastRoom(room);
 }
 
@@ -710,21 +843,41 @@ function joinRoom(uid, rawCode, rawPass) {
   }
 
   const profile = store.get(uid);
+  if (!profile) return;
+  if (room.bet > 0) {
+    if (profile.coins < room.bet) {
+      toast(uid, `Не хватает ${room.bet} монет для дуэли`, 'bad');
+      return;
+    }
+    store.addCoins(profile, -room.bet);
+    room.escrow = room.escrow || {};
+    room.escrow[uid] = room.bet;
+  }
   room.meta.push({ uid, name: profile.name, avatar: profile.avatar, back: profile.back, rating: profile.rating, bot: false });
   room.uids.push(uid);
   room.connected.push(true);
   room.graceTimers.push(null);
   room.lastActivity = Date.now();
   session.roomCode = room.code;
-  if (!maybeStartWaitingRoom(room)) broadcastRoom(room);
-  else {
-    for (const meta of room.meta) {
-      if (meta.uid !== uid && !meta.bot) toast(meta.uid, `${profile.name} присоединился к столу`, 'good');
-    }
+
+  const host = room.meta[0];
+  if (host && host.uid !== uid && !host.bot) {
+    if (room.connected[0]) toast(host.uid, `${profile.name} присоединился к столу`, 'good');
+    else sendMaxMessage(host.uid, `${profile.name} зашёл за твой стол в «Дураке» — возвращайся в игру!`, `d_${room.code}`).catch(() => {});
   }
+  if (!maybeStartWaitingRoom(room)) broadcastRoom(room);
 }
 
-function startBotGame(uid, rawSize, rawMode) {
+function startBotGame(uid, rawSize, rawMode, rawDifficulty) {
+  const bf = features().bot;
+  if (!bf.enabled) {
+    toast(uid, 'Игра с ботом сейчас отключена', 'bad');
+    return;
+  }
+  let difficulty = ['easy', 'normal', 'hard'].includes(rawDifficulty) ? rawDifficulty : 'normal';
+  if (difficulty === 'easy' && !bf.easy) difficulty = 'normal';
+  if (difficulty === 'normal' && !bf.normal) difficulty = bf.hard ? 'hard' : (bf.easy ? 'easy' : 'normal');
+  if (difficulty === 'hard' && !bf.hard) difficulty = 'normal';
   const size = [2, 3, 4, 5, 6].includes(Number(rawSize)) ? Number(rawSize) : 2;
   const gameMode = rawMode === 'transfer' ? 'transfer' : 'classic';
   const session = sessions.get(uid);
@@ -749,6 +902,7 @@ function startBotGame(uid, rawSize, rawMode) {
     });
   }
   const room = createRoom('bot', meta, uids, false, size, gameMode);
+  room.botDifficulty = difficulty;
   session.roomCode = room.code;
   startGame(room);
 }
@@ -774,6 +928,11 @@ function leaveRoom(uid) {
       }
       destroyRoom(room);
       return;
+    }
+    if (room.escrow && room.escrow[uid]) {
+      const p = store.get(uid);
+      if (p) store.addCoins(p, room.escrow[uid]);
+      delete room.escrow[uid];
     }
     room.meta.splice(idx, 1);
     room.uids.splice(idx, 1);
@@ -807,6 +966,7 @@ function handleAction(uid, msg) {
   const action = msg.a;
   if (!action || typeof action.type !== 'string') return;
   if (!['play', 'beat', 'take', 'pass', 'transfer'].includes(action.type)) return;
+  const phaseBefore = room.game.phase;
   try {
     room.game.act(idx, {
       type: action.type,
@@ -819,6 +979,21 @@ function handleAction(uid, msg) {
   } catch (err) {
     toast(uid, err.message, 'bad');
     return;
+  }
+  const actorProfile = store.get(room.uids[idx]);
+  if (actorProfile) {
+    const cardsCount = action.type === 'play'
+      ? (Array.isArray(action.cardIds) && action.cardIds.length ? action.cardIds.length : 1)
+      : 0;
+    if (action.type === 'play') {
+      store.noteAction(actorProfile, 'play');
+      if (cardsCount > 1) store.noteAction(actorProfile, 'combo');
+      if (phaseBefore === 'take') store.noteAction(actorProfile, 'throw');
+    } else if (action.type === 'beat') {
+      store.noteAction(actorProfile, 'beat');
+    } else if (action.type === 'take') {
+      store.noteAction(actorProfile, 'take');
+    }
   }
   afterAction(room);
 }
@@ -872,10 +1047,16 @@ async function handleInvite(uid, msg) {
     }
     session.lastInviteAt = now;
   }
-  const ok = await sendMaxMessage(
-    to,
-    `${me.name}: давай сыграем с тобой партию в «Дурак»!`,
-  );
+  let text = `${me.name}: давай сыграем с тобой партию в «Дурак»!`;
+  let startPayload = '';
+  if (session && session.roomCode) {
+    const room = rooms.get(session.roomCode);
+    if (room && !room.game) {
+      text = `${me.name} ждёт тебя за столом в «Дураке»! Комната ${room.code}${room.bet ? ` · дуэль на ${room.bet} монет` : ''}. Нажми «Сесть за стол» — и ты сразу окажешься в игре.`;
+      startPayload = `d_${room.code}`;
+    }
+  }
+  const ok = await sendMaxMessage(to, text, startPayload);
   toast(uid, ok ? `Приглашение отправлено: ${target.name}` : 'Не удалось отправить приглашение', ok ? 'good' : 'bad');
 }
 
@@ -1025,8 +1206,18 @@ function handleTourRegister(uid, msg) {
     social.registerTournament(uid, String((msg && msg.id) || ''));
     toast(uid, 'Вы записаны в турнир', 'good');
     const tour = social.data.tournaments.find((t) => t.id === String((msg && msg.id) || ''));
-    if (tour && tour.status === 'upcoming' && tour.participants.length >= tour.size) {
-      startTournamentRooms(tour.id);
+    if (tour && tour.status === 'upcoming' && tour.participants.length >= tour.size && !tour.autoStartTimer) {
+      tour.autoStartTimer = true;
+      setTimeout(() => {
+        tour.autoStartTimer = false;
+        const current = social.data.tournaments.find((t) => t.id === tour.id);
+        if (!current || current.status !== 'upcoming' || current.participants.length < current.size) return;
+        try {
+          startTournamentRooms(current.id);
+        } catch (err) {
+          social.cancelTournament(current.id, err.message || 'Не удалось запустить');
+        }
+      }, 1500);
     }
     send(uid, { t: 'tournaments', list: social.listTournaments() });
     sendRaw(sessions.get(uid).conn, { t: 'profile', ...profilePayload(uid) });
@@ -1036,6 +1227,10 @@ function handleTourRegister(uid, msg) {
 }
 
 function startTournamentRooms(id) {
+  const existing = social.data.tournaments.find((t) => t.id === id);
+  if (existing && existing.status === 'active' && existing.rooms && existing.rooms.length) {
+    return { ok: true, rooms: existing.rooms.length, players: existing.participants.length, alreadyStarted: true };
+  }
   const tour = social.beginTournament(id);
   const online = tour.participants.filter((uid) => {
     const session = sessions.get(uid);
@@ -1075,17 +1270,23 @@ function startTournamentRooms(id) {
 }
 
 function handleBoard(uid, msg) {
-  const period = msg.period === 'week' ? 'week' : 'all';
-  const top = store.top(period, 50).map((profile, index) => ({
-    rank: index + 1,
-    uid: profile.uid,
-    name: profile.name,
-    avatar: profile.avatar,
-    rating: profile.rating,
-    wins: profile.wins,
-    weeklyWins: profile.weeklyWins,
-    me: profile.uid === uid,
-  }));
+  const period = ['week', 'season'].includes(msg.period) ? msg.period : 'all';
+  const top = store.top(period, 50).map((profile, index) => {
+    const season = period === 'season' ? store.seasonView(profile) : null;
+    return {
+      rank: index + 1,
+      uid: profile.uid,
+      name: profile.name,
+      avatar: profile.avatar,
+      rating: profile.rating,
+      wins: profile.wins,
+      weeklyWins: profile.weeklyWins,
+      seasonWins: season ? season.wins : 0,
+      seasonGames: season ? season.games : 0,
+      seasonPoints: season ? season.points : 0,
+      me: profile.uid === uid,
+    };
+  });
   const profile = store.get(uid);
   send(uid, {
     t: 'board',
@@ -1126,6 +1327,173 @@ function handleBuyBack(uid, msg) {
   }
   send(uid, { t: 'profile', ...profilePayload(uid) });
   send(uid, { t: 'toast', text: 'Рубашка выбрана', kind: 'good' });
+}
+
+function pushProfile(uid) {
+  const payload = profilePayload(uid);
+  if (payload) send(uid, { t: 'profile', ...payload });
+}
+
+function handleQuestClaim(uid, msg) {
+  const profile = store.get(uid);
+  if (!profile) return;
+  try {
+    const res = store.claimQuest(profile, msg.scope === 'weekly' ? 'weekly' : 'daily', String(msg.id || ''));
+    toast(uid, `Награда за задание: +${res.coins} монет`, 'good');
+    pushProfile(uid);
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
+function handleChestClaim(uid) {
+  const profile = store.get(uid);
+  if (!profile) return;
+  try {
+    const res = store.claimChest(profile);
+    toast(uid, `Сундук недели: +${res.coins} монет`, 'good');
+    pushProfile(uid);
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
+function handleWheelSpin(uid) {
+  const profile = store.get(uid);
+  if (!profile) return;
+  const res = store.spinWheel(profile);
+  if (!res.ok) {
+    const text = res.reason === 'disabled' ? 'Колесо сейчас отключено' : 'Сегодня уже крутили — приходите завтра';
+    send(uid, { t: 'wheel', ok: false, reason: res.reason });
+    toast(uid, text, 'info');
+    return;
+  }
+  send(uid, { t: 'wheel', ok: true, prize: res.prize });
+  toast(uid, `Колесо фортуны: ${res.prize.label}`, 'good');
+  pushProfile(uid);
+}
+
+function handleCosmetic(uid, msg) {
+  const profile = store.get(uid);
+  if (!profile) return;
+  const kind = String(msg.kind || '');
+  const id = String(msg.id || '');
+  let res;
+  if (kind === 'table') res = store.buyTable(profile, id);
+  else if (kind === 'title') res = store.buyTitle(profile, id);
+  else if (kind === 'back') res = store.buyBack(profile, id);
+  else res = { ok: false, reason: 'unknown' };
+  if (!res.ok) {
+    const text = res.reason === 'coins' ? 'Не хватает монет' : res.reason === 'locked' ? 'Сначала откройте доступ к титулу' : 'Недоступно';
+    toast(uid, text, 'bad');
+    return;
+  }
+  if (kind === 'table') toast(uid, 'Стол выбран', 'good');
+  else if (kind === 'title') toast(uid, 'Титул выбран', 'good');
+  else toast(uid, 'Рубашка выбрана', 'good');
+  pushProfile(uid);
+}
+
+function handlePassBuy(uid) {
+  const profile = store.get(uid);
+  if (!profile) return;
+  try {
+    store.buyPass(profile);
+    toast(uid, 'Сезонный пропуск куплен!', 'good');
+    pushProfile(uid);
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
+function handlePassClaim(uid, msg) {
+  const profile = store.get(uid);
+  if (!profile) return;
+  try {
+    const res = store.claimPass(profile, msg.tier, msg.track === 'paid' ? 'paid' : 'free');
+    toast(uid, `Получено: ${res.label}`, 'good');
+    pushProfile(uid);
+  } catch (err) {
+    toast(uid, err.message, 'bad');
+  }
+}
+
+function handleTutorialDone(uid) {
+  const profile = store.get(uid);
+  if (!profile) return;
+  profile.tutorialDone = true;
+  store.save();
+  pushProfile(uid);
+}
+
+function handleDoubleReward(uid) {
+  if (!features().ads.doubleReward) {
+    toast(uid, 'Удвоение награды сейчас отключено', 'info');
+    return;
+  }
+  const room = roomOf(uid);
+  if (!room || !room.result) {
+    toast(uid, 'Награда уже недоступна', 'info');
+    return;
+  }
+  const idx = room.uids.indexOf(uid);
+  if (idx < 0) return;
+  if (!Array.isArray(room.result.doubled)) room.result.doubled = new Array(room.meta.length).fill(false);
+  if (room.result.doubled[idx]) {
+    toast(uid, 'Награда уже удвоена', 'info');
+    return;
+  }
+  const base = Number((room.result.baseCoins && room.result.baseCoins[idx]) || room.result.coins[idx] || 0);
+  if (base <= 0) {
+    toast(uid, 'Здесь нечего удваивать', 'info');
+    return;
+  }
+  const profile = store.get(uid);
+  if (!profile) return;
+  const oldTotal = Number(room.result.coins[idx] || 0);
+  store.addCoins(profile, base);
+  room.result.coins[idx] = oldTotal + base;
+  room.result.doubled[idx] = true;
+  send(uid, { t: 'doubled', amount: base, total: room.result.coins[idx] });
+  toast(uid, `Награда удвоена: +${base} монет`, 'good');
+  pushProfile(uid);
+}
+
+function handleLike(uid) {
+  const room = roomOf(uid);
+  if (!room || !room.result || room.mode === 'bot') return;
+  room.likes = room.likes || new Set();
+  if (room.likes.has(uid)) {
+    toast(uid, 'Лайк уже поставлен', 'info');
+    return;
+  }
+  const target = room.meta.find((m) => m.uid !== uid && !m.bot);
+  if (!target) return;
+  room.likes.add(uid);
+  store.addLike(target.uid);
+  const me = store.get(uid);
+  toast(uid, `Лайк поставлен: ${target.name}`, 'good');
+  toast(target.uid, `${me ? me.name : 'Соперник'} поставил(а) вам лайк 👍`, 'good');
+  pushProfile(target.uid);
+}
+
+function handleReport(uid, msg) {
+  if (!features().moderation.reportsEnabled) {
+    toast(uid, 'Жалобы сейчас отключены', 'info');
+    return;
+  }
+  const room = roomOf(uid);
+  if (!room || room.mode === 'bot') return;
+  room.reports = room.reports || new Set();
+  if (room.reports.has(uid)) {
+    toast(uid, 'Жалоба уже отправлена', 'info');
+    return;
+  }
+  const target = room.meta.find((m) => m.uid !== uid && !m.bot);
+  if (!target) return;
+  room.reports.add(uid);
+  store.addReport(uid, target.uid, String(msg.reason || 'Жалоба из партии').slice(0, 120));
+  toast(uid, 'Жалоба отправлена модератору', 'good');
 }
 
 function handleDisconnect(conn) {
@@ -1213,13 +1581,13 @@ wss.on('connection', (conn) => {
           send(uid, { t: 'queue', status: 'canceled' });
           break;
         case 'create_room':
-          createFriendRoom(uid, msg.size, msg.gameMode, msg.password);
+          createFriendRoom(uid, msg.size, msg.gameMode, msg.password, msg.bet);
           break;
         case 'join_room':
           joinRoom(uid, msg.code, msg.password);
           break;
         case 'play_bot':
-          startBotGame(uid, msg.size, msg.gameMode);
+          startBotGame(uid, msg.size, msg.gameMode, msg.difficulty);
           break;
         case 'leave_room':
           leaveRoom(uid);
@@ -1294,6 +1662,42 @@ wss.on('connection', (conn) => {
           break;
         case 'buy_back':
           handleBuyBack(uid, msg);
+          break;
+        case 'buy_cosmetic':
+          handleCosmetic(uid, msg);
+          break;
+        case 'buy_table':
+          handleCosmetic(uid, { kind: 'table', id: msg.tableId });
+          break;
+        case 'buy_title':
+          handleCosmetic(uid, { kind: 'title', id: msg.titleId });
+          break;
+        case 'quest_claim':
+          handleQuestClaim(uid, msg);
+          break;
+        case 'chest_claim':
+          handleChestClaim(uid);
+          break;
+        case 'wheel_spin':
+          handleWheelSpin(uid);
+          break;
+        case 'pass_buy':
+          handlePassBuy(uid);
+          break;
+        case 'pass_claim':
+          handlePassClaim(uid, msg);
+          break;
+        case 'tutorial_done':
+          handleTutorialDone(uid);
+          break;
+        case 'double_reward':
+          handleDoubleReward(uid);
+          break;
+        case 'like':
+          handleLike(uid);
+          break;
+        case 'report':
+          handleReport(uid, msg);
           break;
         default:
           break;
@@ -1376,7 +1780,7 @@ async function handleHttp(req, res, url, pathname) {
   }
 
   if (pathname === '/api/config' && method === 'GET') {
-    sendJson(res, 200, { botLink: BOT_LINK, demo: !BOT_TOKEN });
+    sendJson(res, 200, { botLink: BOT_LINK, demo: !BOT_TOKEN, features: admin.publicFeatures() });
     return true;
   }
 
@@ -1515,7 +1919,20 @@ async function handleHttp(req, res, url, pathname) {
       return true;
     }
     if (pathname === '/api/admin/stats') {
-      sendJson(res, 200, { ok: true, ...admin.stats(onlineCount) });
+      sendJson(res, 200, { ok: true, ...admin.stats(onlineCount), reportsCount: store.reports.length });
+      return true;
+    }
+    if (pathname === '/api/admin/reports') {
+      const reports = store.reports.slice(-100).reverse().map((r) => {
+        const from = store.get(r.from);
+        const target = store.get(r.target);
+        return {
+          ...r,
+          fromName: from ? from.name : r.from,
+          targetName: target ? target.name : r.target,
+        };
+      });
+      sendJson(res, 200, { ok: true, reports });
       return true;
     }
     if (pathname === '/api/admin/settings' && method === 'GET') {
@@ -1610,6 +2027,32 @@ function serveStatic(req, res) {
   });
 }
 
+function tickAutoTournaments() {
+  const tf = features().tournaments;
+  if (!tf.autoEnabled) return;
+  const { tournament, created } = social.ensureDailyTournament(tf);
+  if (created && tournament) {
+    for (const session of sessions.values()) {
+      if (!session || !session.conn) continue;
+      toast(session.uid, `Открыт «Турнир дня» в ${String(tf.hourMsk).padStart(2, '0')}:00 — запись в разделе «Сообщество»`, 'info');
+      sendRaw(session.conn, { t: 'tournaments', list: social.listTournaments() });
+    }
+  }
+  const now = Date.now();
+  for (const tour of social.data.tournaments) {
+    if (!tour.auto || tour.status !== 'upcoming' || tour.startsAt > now) continue;
+    if (tour.participants.length >= 2) {
+      try {
+        startTournamentRooms(tour.id);
+      } catch (err) {
+        social.cancelTournament(tour.id, err.message || 'Не удалось запустить');
+      }
+    } else {
+      social.cancelTournament(tour.id, 'Мало участников');
+    }
+  }
+}
+
 const server = http.createServer(serveStatic);
 server.on('upgrade', (req, socket, head) => wss.handleUpgrade(req, socket, head));
 
@@ -1632,6 +2075,14 @@ setInterval(() => {
     if (room.result && idle > 10 * 60000) destroyRoom(room);
     else if (!room.game && idle > WAITING_ROOM_TTL_MS) destroyRoom(room);
     else if (room.game && !room.game.over && idle > 60 * 60000) destroyRoom(room);
+  }
+}, 60000).unref();
+
+setInterval(() => {
+  try {
+    tickAutoTournaments();
+  } catch (err) {
+    console.error('[tournaments]', err.message);
   }
 }, 60000).unref();
 

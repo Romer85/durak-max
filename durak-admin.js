@@ -3,6 +3,34 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { FEATURE_DEFAULTS } = require('./durak-store');
+
+function bool(value, fallback) {
+  if (value === undefined || value === null) return Boolean(fallback);
+  return value === true || value === 'true' || value === 1 || value === '1' || value === 'on';
+}
+
+function int(value, fallback, min, max) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.round(Math.min(max, Math.max(min, n)));
+}
+
+function numList(value, fallback, min, max, count) {
+  let list;
+  if (Array.isArray(value)) list = value;
+  else if (typeof value === 'string') list = value.split(/[,\s]+/).filter(Boolean);
+  else list = null;
+  if (!list) return fallback.slice();
+  const out = [];
+  for (const item of list) {
+    const n = Number(item);
+    if (!Number.isFinite(n)) continue;
+    out.push(Math.round(Math.min(max, Math.max(min, n))));
+  }
+  if (count && out.length < count) return fallback.slice();
+  return count ? out.slice(0, count) : out;
+}
 
 const DEFAULT_SETTINGS = {
   payments: {
@@ -30,6 +58,7 @@ const DEFAULT_SETTINGS = {
     { id: 'p700', title: 'Сундук', coins: 700, price: 499, active: true },
     { id: 'p1500', title: 'Клад', coins: 1500, price: 999, active: true },
   ],
+  features: JSON.parse(JSON.stringify(FEATURE_DEFAULTS)),
   updatedAt: 0,
 };
 
@@ -92,8 +121,19 @@ class DurakAdmin {
       ads: { ...DEFAULT_SETTINGS.ads, ...((loaded && loaded.ads) || {}) },
       social: { ...DEFAULT_SETTINGS.social, ...((loaded && loaded.social) || {}) },
       packs: Array.isArray(loaded && loaded.packs) ? loaded.packs : DEFAULT_SETTINGS.packs,
+      features: this._mergeFeatures(loaded && loaded.features),
     };
     return merged;
+  }
+
+  _mergeFeatures(input) {
+    const src = input || {};
+    const def = FEATURE_DEFAULTS;
+    const out = {};
+    for (const key of Object.keys(def)) {
+      out[key] = { ...def[key], ...(src[key] || {}) };
+    }
+    return out;
   }
 
   _saveSettings() {
@@ -199,8 +239,35 @@ class DurakAdmin {
       },
       ads: { ...this.settings.ads },
       social: { ...this.settings.social },
+      features: JSON.parse(JSON.stringify(this.settings.features)),
       packs: this.settings.packs.map((p) => ({ ...p })),
       updatedAt: this.settings.updatedAt,
+    };
+  }
+
+  publicFeatures() {
+    const f = this.settings.features;
+    return {
+      quests: { enabled: Boolean(f.quests.enabled) },
+      season: {
+        enabled: Boolean(f.season.enabled),
+        passEnabled: Boolean(f.season.passEnabled),
+        days: f.season.days,
+      },
+      wheel: { enabled: Boolean(f.wheel.enabled) },
+      duel: { enabled: Boolean(f.duel.enabled), bets: (f.duel.bets || []).slice() },
+      bot: {
+        enabled: Boolean(f.bot.enabled),
+        easy: Boolean(f.bot.easy),
+        normal: Boolean(f.bot.normal),
+        hard: Boolean(f.bot.hard),
+      },
+      referral: { enabled: Boolean(f.referral.enabled) },
+      tutorial: { enabled: Boolean(f.tutorial.enabled) },
+      hints: { enabled: Boolean(f.hints.enabled), delaySec: f.hints.delaySec },
+      ads: { doubleReward: Boolean(f.ads.doubleReward) },
+      tournaments: { autoEnabled: Boolean(f.tournaments.autoEnabled), hourMsk: f.tournaments.hourMsk },
+      moderation: { nameFilter: Boolean(f.moderation.nameFilter), reportsEnabled: Boolean(f.moderation.reportsEnabled) },
     };
   }
 
@@ -216,6 +283,7 @@ class DurakAdmin {
       },
       ads: { ...s.ads },
       social: { ...s.social },
+      features: JSON.parse(JSON.stringify(s.features)),
       packs: s.packs.map((p) => ({ ...p })),
       updatedAt: s.updatedAt,
     };
@@ -255,6 +323,94 @@ class DurakAdmin {
       chatMinGames: Math.round(num(social.chatMinGames, 0, 0, 10000)),
       clanChatMinGames: Math.round(num(social.clanChatMinGames, 0, 0, 10000)),
     };
+    if (body.features && typeof body.features === 'object') {
+      const f = body.features;
+      const cur = this.settings.features;
+      const q = f.quests || {};
+      const se = f.season || {};
+      const wh = f.wheel || {};
+      const du = f.duel || {};
+      const bt = f.bot || {};
+      const rf = f.referral || {};
+      const tu = f.tutorial || {};
+      const hi = f.hints || {};
+      const ad = f.ads || {};
+      const tr = f.tournaments || {};
+      const mo = f.moderation || {};
+      const curQ = cur.quests;
+      const curS = cur.season;
+      const curD = cur.duel;
+      const curB = cur.bot;
+      const curR = cur.referral;
+      const curH = cur.hints;
+      const curT = cur.tournaments;
+      const thinkMin = int(bt.thinkMinMs, curB.thinkMinMs, 0, 5000);
+      let bets = numList(du.bets, curD.bets, 0, 100000);
+      bets = [...new Set(bets)].sort((a, b) => a - b);
+      if (!bets.includes(0)) bets.unshift(0);
+      this.settings.features = {
+        quests: {
+          enabled: bool(q.enabled, curQ.enabled),
+          dailyGamesTarget: int(q.dailyGamesTarget, curQ.dailyGamesTarget, 1, 20),
+          dailyGamesReward: int(q.dailyGamesReward, curQ.dailyGamesReward, 0, 5000),
+          dailyWinsTarget: int(q.dailyWinsTarget, curQ.dailyWinsTarget, 1, 20),
+          dailyWinsReward: int(q.dailyWinsReward, curQ.dailyWinsReward, 0, 5000),
+          dailyComboTarget: int(q.dailyComboTarget, curQ.dailyComboTarget, 1, 20),
+          dailyComboReward: int(q.dailyComboReward, curQ.dailyComboReward, 0, 5000),
+          weeklyGamesTarget: int(q.weeklyGamesTarget, curQ.weeklyGamesTarget, 1, 100),
+          weeklyGamesReward: int(q.weeklyGamesReward, curQ.weeklyGamesReward, 0, 10000),
+          weeklyWinsTarget: int(q.weeklyWinsTarget, curQ.weeklyWinsTarget, 1, 100),
+          weeklyWinsReward: int(q.weeklyWinsReward, curQ.weeklyWinsReward, 0, 10000),
+          weeklyCombosTarget: int(q.weeklyCombosTarget, curQ.weeklyCombosTarget, 1, 100),
+          weeklyCombosReward: int(q.weeklyCombosReward, curQ.weeklyCombosReward, 0, 10000),
+          chestReward: int(q.chestReward, curQ.chestReward, 0, 10000),
+        },
+        season: {
+          enabled: bool(se.enabled, curS.enabled),
+          days: int(se.days, curS.days, 1, 90),
+          leagueRewards: numList(se.leagueRewards, curS.leagueRewards, 0, 10000, 5),
+          passEnabled: bool(se.passEnabled, curS.passEnabled),
+          passPrice: int(se.passPrice, curS.passPrice, 0, 100000),
+          passXpWin: int(se.passXpWin, curS.passXpWin, 0, 1000),
+          passXpGame: int(se.passXpGame, curS.passXpGame, 0, 1000),
+        },
+        wheel: { enabled: bool(wh.enabled, cur.wheel.enabled) },
+        duel: {
+          enabled: bool(du.enabled, curD.enabled),
+          bets,
+        },
+        bot: {
+          enabled: bool(bt.enabled, curB.enabled),
+          easy: bool(bt.easy, curB.easy),
+          normal: bool(bt.normal, curB.normal),
+          hard: bool(bt.hard, curB.hard),
+          thinkMinMs: thinkMin,
+          thinkMaxMs: int(bt.thinkMaxMs, curB.thinkMaxMs, thinkMin, 5000),
+        },
+        referral: {
+          enabled: bool(rf.enabled, curR.enabled),
+          welcomeCoins: int(rf.welcomeCoins, curR.welcomeCoins, 0, 10000),
+          signupBonus: int(rf.signupBonus, curR.signupBonus, 0, 10000),
+          firstGameBonus: int(rf.firstGameBonus, curR.firstGameBonus, 0, 10000),
+        },
+        tutorial: { enabled: bool(tu.enabled, cur.tutorial.enabled) },
+        hints: {
+          enabled: bool(hi.enabled, curH.enabled),
+          delaySec: int(hi.delaySec, curH.delaySec, 1, 60),
+        },
+        ads: { doubleReward: bool(ad.doubleReward, cur.ads.doubleReward) },
+        tournaments: {
+          autoEnabled: bool(tr.autoEnabled, curT.autoEnabled),
+          hourMsk: int(tr.hourMsk, curT.hourMsk, 0, 23),
+          size: int(tr.size, curT.size, 2, 6),
+          bonus: int(tr.bonus, curT.bonus, 0, 100000),
+        },
+        moderation: {
+          nameFilter: bool(mo.nameFilter, cur.moderation.nameFilter),
+          reportsEnabled: bool(mo.reportsEnabled, cur.moderation.reportsEnabled),
+        },
+      };
+    }
     this._saveSettings();
     return this.adminSettings();
   }
@@ -273,6 +429,7 @@ class DurakAdmin {
         testMode: Boolean(this.settings.payments.testMode),
         configured: Boolean(this.settings.payments.shopId && this.settings.payments.secret),
       },
+      features: this.publicFeatures(),
     };
   }
 

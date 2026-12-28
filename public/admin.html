@@ -77,6 +77,7 @@ h1{font-size:22px;margin:0 0 4px}
     <div class="tabs">
       <button class="tab on" data-tab="overview">Обзор</button>
       <button class="tab" data-tab="settings">Настройки</button>
+      <button class="tab" data-tab="features">Плюшки</button>
       <button class="tab" data-tab="shop">Магазин</button>
       <button class="tab" data-tab="users">Игроки</button>
       <button class="tab" data-tab="social">Сообщество</button>
@@ -164,6 +165,104 @@ h1{font-size:22px;margin:0 0 4px}
       </div>
     </section>
 
+    <section id="tab-features" class="hidden">
+      <div class="card">
+        <h2>Ежедневные и недельные задания</h2>
+        <label style="display:flex;gap:8px;align-items:center"><input id="fQuestsEnabled" type="checkbox" style="width:auto"> Включить задания</label>
+        <h3>Ежедневные</h3>
+        <div class="row3">
+          <div><label>Партий (цель)</label><input id="fDailyGamesTarget" type="number" min="1" max="20"></div>
+          <div><label>Награда за партии, монет</label><input id="fDailyGamesReward" type="number" min="0"></div>
+          <div><label>Побед (цель)</label><input id="fDailyWinsTarget" type="number" min="1" max="20"></div>
+        </div>
+        <div class="row3">
+          <div><label>Награда за победы</label><input id="fDailyWinsReward" type="number" min="0"></div>
+          <div><label>Мульти-ходов (цель)</label><input id="fDailyComboTarget" type="number" min="1" max="20"></div>
+          <div><label>Награда за мульти-ходы</label><input id="fDailyComboReward" type="number" min="0"></div>
+        </div>
+        <h3>Недельные</h3>
+        <div class="row3">
+          <div><label>Партий (цель)</label><input id="fWeeklyGamesTarget" type="number" min="1" max="100"></div>
+          <div><label>Награда за партии</label><input id="fWeeklyGamesReward" type="number" min="0"></div>
+          <div><label>Побед (цель)</label><input id="fWeeklyWinsTarget" type="number" min="1" max="100"></div>
+        </div>
+        <div class="row3">
+          <div><label>Награда за победы</label><input id="fWeeklyWinsReward" type="number" min="0"></div>
+          <div><label>Мульти-ходов (цель)</label><input id="fWeeklyCombosTarget" type="number" min="1" max="100"></div>
+          <div><label>Награда за мульти-ходы</label><input id="fWeeklyCombosReward" type="number" min="0"></div>
+        </div>
+        <label>Награда за сундук 7 дней, монет</label>
+        <input id="fChestReward" type="number" min="0" max="10000">
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h2>Сезон, лиги и сезонный пропуск</h2>
+        <label style="display:flex;gap:8px;align-items:center"><input id="fSeasonEnabled" type="checkbox" style="width:auto"> Включить сезоны и лиги</label>
+        <label style="display:flex;gap:8px;align-items:center"><input id="fPassEnabled" type="checkbox" style="width:auto"> Включить сезонный пропуск</label>
+        <div class="row3">
+          <div><label>Длительность сезона, дней</label><input id="fSeasonDays" type="number" min="1" max="90"></div>
+          <div><label>Цена платного пропуска, монет</label><input id="fPassPrice" type="number" min="0"></div>
+          <div><label>XP за победу</label><input id="fPassXpWin" type="number" min="0"></div>
+        </div>
+        <div class="row">
+          <div><label>XP за партию</label><input id="fPassXpGame" type="number" min="0"></div>
+          <div><label>Награды лиг (5 чисел через запятую: бронза…алмаз)</label><input id="fLeagueRewards" placeholder="40, 80, 150, 250, 400"></div>
+        </div>
+        <div class="hint">Пороги лиг фиксированы: Бронза 0, Серебро 1100, Золото 1250, Платина 1400, Алмаз 1600. Награда лиги начисляется при старте нового сезона.</div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h2>Колесо фортуны и дуэли на монеты</h2>
+        <label style="display:flex;gap:8px;align-items:center"><input id="fWheelEnabled" type="checkbox" style="width:auto"> Включить колесо фортуны (1 прокрут в день)</label>
+        <label style="display:flex;gap:8px;align-items:center"><input id="fDuelEnabled" type="checkbox" style="width:auto"> Включить дуэли на монеты</label>
+        <label>Доступные ставки дуэли, монет (через запятую, 0 — без ставки)</label>
+        <input id="fDuelBets" placeholder="0, 50, 100, 250, 500">
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h2>Бот-соперник</h2>
+        <label style="display:flex;gap:8px;align-items:center"><input id="fBotEnabled" type="checkbox" style="width:auto"> Включить игру с ботом</label>
+        <div class="row3">
+          <label style="display:flex;gap:6px;align-items:center"><input id="fBotEasy" type="checkbox" style="width:auto"> Лёгкий</label>
+          <label style="display:flex;gap:6px;align-items:center"><input id="fBotNormal" type="checkbox" style="width:auto"> Обычный</label>
+          <label style="display:flex;gap:6px;align-items:center"><input id="fBotHard" type="checkbox" style="width:auto"> Сложный</label>
+        </div>
+        <div class="row">
+          <div><label>Пауза бота мин., мс</label><input id="fBotMinMs" type="number" min="0" max="5000"></div>
+          <div><label>Пауза бота макс., мс</label><input id="fBotMaxMs" type="number" min="0" max="5000"></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h2>Рефералка, туториал и подсказки</h2>
+        <label style="display:flex;gap:8px;align-items:center"><input id="fRefEnabled" type="checkbox" style="width:auto"> Включить реферальную программу</label>
+        <div class="row3">
+          <div><label>Бонус новичку за вход, монет</label><input id="fRefWelcome" type="number" min="0"></div>
+          <div><label>Бонус пригласившему за вход друга</label><input id="fRefSignup" type="number" min="0"></div>
+          <div><label>Бонус за первую партию друга</label><input id="fRefFirstGame" type="number" min="0"></div>
+        </div>
+        <label style="display:flex;gap:8px;align-items:center"><input id="fTutorialEnabled" type="checkbox" style="width:auto"> Показывать туториал новичкам</label>
+        <label style="display:flex;gap:8px;align-items:center"><input id="fHintsEnabled" type="checkbox" style="width:auto"> Подсвечивать подсказку, если игрок долго думает</label>
+        <div class="row">
+          <div><label>Задержка подсказки, сек</label><input id="fHintsDelay" type="number" min="1" max="60"></div>
+          <label style="display:flex;gap:8px;align-items:center;margin-top:28px"><input id="fAdsDouble" type="checkbox" style="width:auto"> Удвоение награды за рекламу после партии</label>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h2>Автотурниры и модерация</h2>
+        <label style="display:flex;gap:8px;align-items:center"><input id="fTourAuto" type="checkbox" style="width:auto"> Ежедневный «Турнир дня» по расписанию</label>
+        <div class="row3">
+          <div><label>Время старта (МСК, час)</label><input id="fTourHour" type="number" min="0" max="23"></div>
+          <div><label>Игроков за столом</label><input id="fTourSize" type="number" min="2" max="6"></div>
+          <div><label>Бонус банка, монет</label><input id="fTourBonus" type="number" min="0"></div>
+        </div>
+        <label style="display:flex;gap:8px;align-items:center"><input id="fModNameFilter" type="checkbox" style="width:auto"> Фильтр нецензурных имён</label>
+        <label style="display:flex;gap:8px;align-items:center"><input id="fModReports" type="checkbox" style="width:auto"> Принимать жалобы на игроков</label>
+        <div class="toolbar"><button class="btn" id="btnSaveFeatures">Сохранить настройки</button></div>
+      </div>
+    </section>
+
     <section id="tab-shop" class="hidden">
       <div class="card">
         <h2>Пакеты монет</h2>
@@ -210,6 +309,10 @@ h1{font-size:22px;margin:0 0 4px}
         <h2>Общий чат</h2>
         <div id="adminChat" class="muted">Загрузка…</div>
       </div>
+      <div class="card" style="margin-top:14px">
+        <h2>Жалобы на игроков</h2>
+        <div id="adminReports" class="muted">Загрузка…</div>
+      </div>
     </section>
 
     <section id="tab-purchases" class="hidden">
@@ -250,9 +353,19 @@ h1{font-size:22px;margin:0 0 4px}
       renderAdminClans(data.clans || []);
       renderAdminTours(data.tournaments || []);
       renderAdminChat(data.general || []);
+      const rep = await api('/api/admin/reports');
+      renderAdminReports(rep.reports || []);
     } catch (err) {
       if (err.message !== 'unauthorized') toast(err.message, true);
     }
+  }
+
+  function renderAdminReports(list) {
+    const box = $('#adminReports');
+    if (!box) return;
+    if (!list.length) { box.textContent = 'Жалоб пока нет.'; return; }
+    box.innerHTML = '<table class="table"><thead><tr><th>Дата</th><th>От кого</th><th>На кого</th><th>Причина</th></tr></thead><tbody>' +
+      list.map((r) => '<tr><td>' + new Date(r.at).toLocaleString('ru') + '</td><td>' + esc(r.fromName || r.from) + '</td><td>' + esc(r.targetName || r.target) + '</td><td>' + esc(r.reason) + '</td></tr>').join('') + '</tbody></table>';
   }
 
   function renderAdminClans(clans) {
@@ -329,7 +442,7 @@ h1{font-size:22px;margin:0 0 4px}
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.onclick = () => {
       document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t === tab));
-      ['overview','settings','shop','users','social','purchases'].forEach((name) => {
+      ['overview','settings','features','shop','users','social','purchases'].forEach((name) => {
         const sec = $('#tab-' + name);
         if (sec) sec.classList.toggle('hidden', name !== tab.dataset.tab);
       });
@@ -383,6 +496,43 @@ h1{font-size:22px;margin:0 0 4px}
     $('#socialClanMax').value = soc.clanMax || 20;
     $('#socialChatMin').value = soc.chatMinGames || 0;
     $('#socialClanChatMin').value = soc.clanChatMinGames || 0;
+    const f = s.features || {};
+    const q = f.quests || {};
+    const se = f.season || {};
+    const wh = f.wheel || {};
+    const du = f.duel || {};
+    const bt = f.bot || {};
+    const rf = f.referral || {};
+    const tu = f.tutorial || {};
+    const hi = f.hints || {};
+    const ad = f.ads || {};
+    const tr = f.tournaments || {};
+    const mo = f.moderation || {};
+    const set = (id, val) => { const node = document.getElementById(id); if (node) node.value = val == null ? '' : val; };
+    const chk = (id, val) => { const node = document.getElementById(id); if (node) node.checked = Boolean(val); };
+    chk('fQuestsEnabled', q.enabled);
+    set('fDailyGamesTarget', q.dailyGamesTarget); set('fDailyGamesReward', q.dailyGamesReward);
+    set('fDailyWinsTarget', q.dailyWinsTarget); set('fDailyWinsReward', q.dailyWinsReward);
+    set('fDailyComboTarget', q.dailyComboTarget); set('fDailyComboReward', q.dailyComboReward);
+    set('fWeeklyGamesTarget', q.weeklyGamesTarget); set('fWeeklyGamesReward', q.weeklyGamesReward);
+    set('fWeeklyWinsTarget', q.weeklyWinsTarget); set('fWeeklyWinsReward', q.weeklyWinsReward);
+    set('fWeeklyCombosTarget', q.weeklyCombosTarget); set('fWeeklyCombosReward', q.weeklyCombosReward);
+    set('fChestReward', q.chestReward);
+    chk('fSeasonEnabled', se.enabled); chk('fPassEnabled', se.passEnabled);
+    set('fSeasonDays', se.days); set('fPassPrice', se.passPrice);
+    set('fPassXpWin', se.passXpWin); set('fPassXpGame', se.passXpGame);
+    set('fLeagueRewards', (se.leagueRewards || []).join(', '));
+    chk('fWheelEnabled', wh.enabled); chk('fDuelEnabled', du.enabled);
+    set('fDuelBets', (du.bets || []).join(', '));
+    chk('fBotEnabled', bt.enabled); chk('fBotEasy', bt.easy); chk('fBotNormal', bt.normal); chk('fBotHard', bt.hard);
+    set('fBotMinMs', bt.thinkMinMs); set('fBotMaxMs', bt.thinkMaxMs);
+    chk('fRefEnabled', rf.enabled);
+    set('fRefWelcome', rf.welcomeCoins); set('fRefSignup', rf.signupBonus); set('fRefFirstGame', rf.firstGameBonus);
+    chk('fTutorialEnabled', tu.enabled);
+    chk('fHintsEnabled', hi.enabled); set('fHintsDelay', hi.delaySec);
+    chk('fAdsDouble', ad.doubleReward);
+    chk('fTourAuto', tr.autoEnabled); set('fTourHour', tr.hourMsk); set('fTourSize', tr.size); set('fTourBonus', tr.bonus);
+    chk('fModNameFilter', mo.nameFilter); chk('fModReports', mo.reportsEnabled);
   }
 
   function renderPacks(packs){
@@ -429,17 +579,77 @@ h1{font-size:22px;margin:0 0 4px}
         chatMinGames: Number($('#socialChatMin').value) || 0,
         clanChatMinGames: Number($('#socialClanChatMin').value) || 0,
       },
+      features: {
+        quests: {
+          enabled: $('#fQuestsEnabled').checked,
+          dailyGamesTarget: Number($('#fDailyGamesTarget').value),
+          dailyGamesReward: Number($('#fDailyGamesReward').value),
+          dailyWinsTarget: Number($('#fDailyWinsTarget').value),
+          dailyWinsReward: Number($('#fDailyWinsReward').value),
+          dailyComboTarget: Number($('#fDailyComboTarget').value),
+          dailyComboReward: Number($('#fDailyComboReward').value),
+          weeklyGamesTarget: Number($('#fWeeklyGamesTarget').value),
+          weeklyGamesReward: Number($('#fWeeklyGamesReward').value),
+          weeklyWinsTarget: Number($('#fWeeklyWinsTarget').value),
+          weeklyWinsReward: Number($('#fWeeklyWinsReward').value),
+          weeklyCombosTarget: Number($('#fWeeklyCombosTarget').value),
+          weeklyCombosReward: Number($('#fWeeklyCombosReward').value),
+          chestReward: Number($('#fChestReward').value),
+        },
+        season: {
+          enabled: $('#fSeasonEnabled').checked,
+          days: Number($('#fSeasonDays').value),
+          leagueRewards: $('#fLeagueRewards').value,
+          passEnabled: $('#fPassEnabled').checked,
+          passPrice: Number($('#fPassPrice').value),
+          passXpWin: Number($('#fPassXpWin').value),
+          passXpGame: Number($('#fPassXpGame').value),
+        },
+        wheel: { enabled: $('#fWheelEnabled').checked },
+        duel: { enabled: $('#fDuelEnabled').checked, bets: $('#fDuelBets').value },
+        bot: {
+          enabled: $('#fBotEnabled').checked,
+          easy: $('#fBotEasy').checked,
+          normal: $('#fBotNormal').checked,
+          hard: $('#fBotHard').checked,
+          thinkMinMs: Number($('#fBotMinMs').value),
+          thinkMaxMs: Number($('#fBotMaxMs').value),
+        },
+        referral: {
+          enabled: $('#fRefEnabled').checked,
+          welcomeCoins: Number($('#fRefWelcome').value),
+          signupBonus: Number($('#fRefSignup').value),
+          firstGameBonus: Number($('#fRefFirstGame').value),
+        },
+        tutorial: { enabled: $('#fTutorialEnabled').checked },
+        hints: { enabled: $('#fHintsEnabled').checked, delaySec: Number($('#fHintsDelay').value) },
+        ads: { doubleReward: $('#fAdsDouble').checked },
+        tournaments: {
+          autoEnabled: $('#fTourAuto').checked,
+          hourMsk: Number($('#fTourHour').value),
+          size: Number($('#fTourSize').value),
+          bonus: Number($('#fTourBonus').value),
+        },
+        moderation: {
+          nameFilter: $('#fModNameFilter').checked,
+          reportsEnabled: $('#fModReports').checked,
+        },
+      },
     };
   }
 
-  $('#btnSaveSettings').onclick = async () => {
+  async function saveSettings(){
     try {
       const out = await api('/api/admin/settings', { method: 'POST', body: JSON.stringify(payload()) });
       settings = out.settings;
       renderSettings(settings);
       toast('Настройки сохранены');
     } catch (err) { toast(err.message, true); }
-  };
+  }
+
+  $('#btnSaveSettings').onclick = saveSettings;
+  const btnSaveFeatures = document.getElementById('btnSaveFeatures');
+  if (btnSaveFeatures) btnSaveFeatures.onclick = saveSettings;
 
   $('#btnSavePacks').onclick = async () => {
     try {

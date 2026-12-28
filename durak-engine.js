@@ -46,6 +46,7 @@ class DurakGame {
     this.players = players.map((p, i) => ({
       id: String(p.id),
       name: p.name || `Игрок ${i + 1}`,
+      bot: Boolean(p.bot),
     }));
     this.rng = rng;
     this.mode = options.mode === 'transfer' ? 'transfer' : 'classic';
@@ -473,7 +474,7 @@ class DurakGame {
         finished: this.finished.includes(j),
         attacker: j === this.attacker,
         defender: j === this.defender,
-        bot: false,
+        bot: Boolean(this.players[j].bot),
       });
     }
     return {

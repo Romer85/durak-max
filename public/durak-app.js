@@ -6,7 +6,27 @@
 
   const RANK = { 6: '6', 7: '7', 8: '8', 9: '9', 10: '10', 11: 'В', 12: 'Д', 13: 'К', 14: 'Т' };
   const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-  const EMOTES = ['Бито!', 'Ну и карта…', 'Ха-ха!', 'Реванш?', 'Думай быстрее', 'Красиво'];
+  const EMOTES = ['Бито!', 'Ну и карта…', 'Ха-ха!', 'Реванш?', 'Думай быстрее', 'Красиво', 'Хороший ход!', 'Повезло!', 'Беру!', 'Ещё по одной'];
+  const DEFAULT_FEATURES = {
+    quests: { enabled: true },
+    season: { enabled: true, passEnabled: true, days: 14 },
+    wheel: { enabled: true },
+    duel: { enabled: true, bets: [0, 50, 100, 250, 500] },
+    bot: { enabled: true, easy: true, normal: true, hard: true },
+    referral: { enabled: true },
+    tutorial: { enabled: true },
+    hints: { enabled: true, delaySec: 7 },
+    ads: { doubleReward: true },
+    moderation: { nameFilter: true, reportsEnabled: true },
+    tournaments: { autoEnabled: true, hourMsk: 19 },
+  };
+  const DIFF_LABEL = { easy: 'лёгкий', normal: 'обычный', hard: 'сложный' };
+  const TUTORIAL_STEPS = [
+    { icon: '♠', title: 'Ваш ход — атака', text: 'Выберите карту в руке и нажмите «Ходить». Можно выбрать сразу несколько карт одного достоинства — подкинуть их одним ходом.' },
+    { icon: '🛡', title: 'Защита', text: 'Если ходят на вас — отбейтесь картой (та же масть старше или козырь) или нажмите «Взять».' },
+    { icon: '➕', title: 'Подкидывание', text: 'После отбоя можно подкинуть карты тех же достоинств, что на столе. Если соперник сказал «Беру», вы тоже можете подкинуть карты, а затем нажать «Хватит».' },
+    { icon: '🏆', title: 'Плюшки', text: 'Выполняйте ежедневные задания, крутите колесо фортуны, поднимайтесь в лигах сезона и открывайте награды сезонного пропуска!' },
+  ];
 
   const S = {
     ws: null,
@@ -19,12 +39,20 @@
     config: { botLink: '', demo: true },
     achievements: [],
     backs: [],
+    tables: [],
+    titles: [],
+    quests: null,
+    pass: null,
+    season: null,
+    referrals: [],
+    features: DEFAULT_FEATURES,
     online: 0,
     screen: 'home',
     room: null,
     queue: null,
     tableSize: 2,
     gameMode: 'classic',
+    duelBet: 0,
     social: { clans: [], myClan: null, general: [], tournaments: [], chat: null, chatId: null, tab: 'clans' },
     board: null,
     boards: {},
@@ -38,6 +66,11 @@
     httpToken: '',
     maxCtx: null,
     startParam: '',
+    tutorialStep: 0,
+    tutorialShown: false,
+    wheelSpinning: false,
+    hintTimer: null,
+    adBusy: false,
   };
 
   const el = {
@@ -105,6 +138,31 @@
     achGrid: $('#achGrid'),
     achCount: $('#achCount'),
     backsGrid: $('#backsGrid'),
+    tablesGrid: $('#tablesGrid'),
+    titlesGrid: $('#titlesGrid'),
+    homeLeague: $('#homeLeague'),
+    profLeague: $('#profLeague'),
+    questsBox: $('#questsBox'),
+    passBox: $('#passBox'),
+    passStatus: $('#passStatus'),
+    profExtra: $('#profExtra'),
+    profHistory: $('#profHistory'),
+    friendsList: $('#friendsList'),
+    refActiveCount: $('#refActiveCount'),
+    duelBets: $('#duelBets'),
+    botDiffButtons: $('#botDiffButtons'),
+    tutorialBody: $('#tutorialBody'),
+    tutorialDots: $('#tutorialDots'),
+    tutorialModal: $('#tutorialModal'),
+    wheelModal: $('#wheelModal'),
+    wheelDial: $('#wheelDial'),
+    wheelResult: $('#wheelResult'),
+    btnWheelSpin: $('#btnWheelSpin'),
+    btnDoubleReward: $('#btnDoubleReward'),
+    btnLike: $('#btnLike'),
+    btnReport: $('#btnReport'),
+    btnWheel: $('#btnWheel'),
+    btnHowTo: $('#btnHowTo'),
     coinsLabel: $('#coinsLabel'),
     btnSound: $('#btnSound'),
     demoNote: $('#demoNote'),
@@ -667,32 +725,74 @@
       case 'emote':
         showEmoteBubble(msg.text);
         break;
+      case 'wheel':
+        onWheelResult(msg);
+        break;
+      case 'doubled':
+        if (S.room && S.room.result) {
+          S.room.result.coins[S.room.you] = msg.total;
+          if (!Array.isArray(S.room.result.doubled)) S.room.result.doubled = [];
+          S.room.result.doubled[S.room.you] = true;
+        }
+        if (el.btnDoubleReward) el.btnDoubleReward.hidden = true;
+        if (coinsValueNode()) coinsValueNode().textContent = `+${msg.total}`;
+        break;
       default:
         break;
     }
   }
 
-  function applyProfile(msg) {
+  function coinsValueNode() {
+    return document.getElementById('resultCoinsValue');
+  }
+
+  function mergeFeatures(incoming) {
+    const out = JSON.parse(JSON.stringify(DEFAULT_FEATURES));
+    if (!incoming) return out;
+    for (const key of Object.keys(incoming)) {
+      const val = incoming[key];
+      if (val && typeof val === 'object' && !Array.isArray(val)) out[key] = { ...(out[key] || {}), ...val };
+      else out[key] = val;
+    }
+    return out;
+  }
+
+  function applyPayload(msg) {
     if (msg.profile) S.profile = msg.profile;
     if (msg.achievements) S.achievements = msg.achievements;
     if (msg.backs) S.backs = msg.backs;
+    if (msg.tables) S.tables = msg.tables;
+    if (msg.titles) S.titles = msg.titles;
+    if (msg.quests) S.quests = msg.quests;
+    if (msg.pass) S.pass = msg.pass;
+    if (msg.season) S.season = msg.season;
+    if (msg.referrals) S.referrals = msg.referrals;
+    if (msg.features) S.features = mergeFeatures(msg.features);
     if (typeof msg.online === 'number') S.online = msg.online;
+  }
+
+  function applyProfile(msg) {
+    applyPayload(msg);
     if (msg.profile) {
       S.config = S.config || {};
       renderChrome();
       if (S.screen === 'home') renderHome();
       if (S.screen === 'profile') renderProfile();
       if (S.screen === 'invite') renderInvite();
+      if (S.screen === 'game' && S.room && S.room.game) renderGame(S.room);
+      renderDuelBets();
     }
   }
 
   function onAuth(msg) {
     S.authed = true;
     S.replaced = false;
-    S.profile = msg.profile;
-    S.achievements = msg.achievements || [];
-    S.backs = msg.backs || [];
-    S.config = msg.config || { botLink: '', demo: true };
+    S.profile = null;
+    applyPayload(msg);
+    S.achievements = msg.achievements || S.achievements;
+    S.backs = msg.backs || S.backs;
+    S.config = { botLink: '', demo: true, ...(msg.config || {}) };
+    if (msg.config && msg.config.features) S.features = mergeFeatures(msg.config.features);
     S.online = msg.online || 0;
     S.demo = Boolean(S.config.demo);
     S.httpToken = msg.httpToken || '';
@@ -705,6 +805,17 @@
     wsSend({ t: 'players' });
     setTimeout(() => el.splash.classList.add('is-hidden'), 40);
     updateMaxUi();
+    renderDuelBets();
+    scheduleTutorial();
+  }
+
+  function scheduleTutorial() {
+    if (!S.features.tutorial.enabled) return;
+    if (!S.profile || S.profile.tutorialDone || S.tutorialShown) return;
+    S.tutorialShown = true;
+    setTimeout(() => {
+      if (S.screen === 'home' && !S.room) openTutorial();
+    }, 700);
   }
 
   /* ---------------- screens ---------------- */
@@ -746,6 +857,58 @@
     setAvatar(el.topAvatar, profile);
     setAvatar(el.homeAvatar, profile);
     setAvatar(el.profAvatar, profile);
+    const gameEl = document.querySelector('.game');
+    if (gameEl) gameEl.dataset.table = profile.table || 'green';
+  }
+
+  function leagueText(profile) {
+    const league = profile && profile.league;
+    if (!league || !S.features.season.enabled) return '';
+    const season = S.season || {};
+    const tail = season.daysLeft != null ? ` · до конца сезона ${season.daysLeft} ${plural(season.daysLeft, 'день', 'дня', 'дней')}` : '';
+    return `${league.icon} ${league.name}${league.progress < 100 && league.next ? ` · до «${league.next.name}» ${league.progress}%` : ''}${tail}`;
+  }
+
+  function renderQuests() {
+    if (!el.questsBox) return;
+    const q = S.quests;
+    if (!S.features.quests.enabled || !q) {
+      el.questsBox.innerHTML = '';
+      el.questsBox.hidden = true;
+      return;
+    }
+    el.questsBox.hidden = false;
+    const row = (item, scope) => {
+      const pct = Math.min(100, Math.round((item.progress / item.target) * 100));
+      let action = '';
+      if (item.claimed) action = '<span class="quest-row__done">✓ Получено</span>';
+      else if (item.done) action = `<button class="btn btn--primary small" data-quest-claim="${esc(item.id)}" data-quest-scope="${scope}">Забрать +${item.reward}</button>`;
+      else action = `<span class="quest-row__reward">+${item.reward}</span>`;
+      return `<div class="quest-row ${item.done ? 'is-done' : ''}">
+        <span class="quest-row__icon">${esc(item.icon)}</span>
+        <div class="quest-row__body">
+          <b>${esc(item.title)}</b>
+          <span>${esc(item.hint)} · ${item.progress}/${item.target}</span>
+          <div class="quest-bar"><i style="width:${pct}%"></i></div>
+        </div>
+        ${action}
+      </div>`;
+    };
+    const chest = q.chest || { ready: false, dayInWeek: 0, reward: 0 };
+    const chestBtn = chest.ready
+      ? `<button class="btn btn--primary small" data-chest-claim>Открыть сундук +${chest.reward}</button>`
+      : `<span class="quest-row__reward">${chest.dayInWeek}/7 дней</span>`;
+    el.questsBox.innerHTML = `
+      <div class="quests-head"><b>Задания на сегодня</b><span>обновляются в 00:00</span></div>
+      ${(q.daily || []).map((item) => row(item, 'daily')).join('')}
+      <div class="quests-head"><b>Задания недели</b></div>
+      ${(q.weekly || []).map((item) => row(item, 'weekly')).join('')}
+      <div class="quest-row quest-row--chest">
+        <span class="quest-row__icon">🎁</span>
+        <div class="quest-row__body"><b>Сундук недели</b><span>Заходите 7 дней подряд · серия ${chest.streak}</span></div>
+        ${chestBtn}
+      </div>
+    `;
   }
 
   function renderHome() {
@@ -770,6 +933,17 @@
       ? `Реклама за бонус: +${20 + Math.min(7, Math.max(1, nextStreak)) * 5} монет`
       : `Серия ${p.daily.streak} ${plural(p.daily.streak, 'день', 'дня', 'дней')} · завтра снова`;
 
+    if (el.homeLeague) {
+      const title = p.title && S.titles ? S.titles.find((t) => t.id === p.title) : null;
+      const titleText = title && title.title ? ` · 🏷 ${title.title}` : '';
+      el.homeLeague.textContent = leagueText(p) + titleText;
+    }
+    renderQuests();
+    if (el.btnWheel) {
+      const spun = p.wheel && p.wheel.last === todayUtc();
+      el.btnWheel.hidden = !S.features.wheel.enabled;
+      el.btnWheel.textContent = spun ? '🎁 Колесо: на сегодня крутили' : '🎁 Колесо фортуны';
+    }
     renderMiniBoard();
   }
 
@@ -816,9 +990,12 @@
     }
     el.boardList.innerHTML = list.map((row) => {
       const rankClass = row.rank === 1 ? 'board-rank--1' : row.rank === 2 ? 'board-rank--2' : row.rank === 3 ? 'board-rank--3' : '';
-      const sub = data.period === 'week'
-        ? `${row.weeklyWins} ${plural(row.weeklyWins, 'победа', 'победы', 'побед')} за неделю`
-        : `${row.wins} ${plural(row.wins, 'победа', 'победы', 'побед')}`;
+      let sub = `${row.wins} ${plural(row.wins, 'победа', 'победы', 'побед')}`;
+      if (data.period === 'week') sub = `${row.weeklyWins} ${plural(row.weeklyWins, 'победа', 'победы', 'побед')} за неделю`;
+      if (data.period === 'season') {
+        const pts = Number(row.seasonPoints) || 0;
+        sub = `${row.seasonWins || 0} ${plural(row.seasonWins || 0, 'победа', 'победы', 'побед')} за сезон · ${pts >= 0 ? '+' : ''}${pts} рейтинга`;
+      }
       return `
         <div class="board-row ${row.me ? 'board-row--me' : ''}">
           <span class="board-rank ${rankClass}">${row.rank}</span>
@@ -899,10 +1076,129 @@
       `;
     }).join('');
 
+    if (el.profLeague) {
+      const title = p.title && S.titles ? S.titles.find((t) => t.id === p.title) : null;
+      el.profLeague.textContent = leagueText(p) + (title && title.title ? ` · 🏷 ${title.title}` : '');
+    }
+    renderPass();
+    renderProfileExtras();
+    renderTablesTitles();
+
     el.btnSound.textContent = `Звук: ${S.sound ? 'включён' : 'выключен'}`;
     el.demoNote.hidden = !S.config.demo;
     el.friendsCount.textContent = String(p.friends || 0);
     renderInvite();
+  }
+
+  function renderPass() {
+    if (!el.passBox) return;
+    const pass = S.pass;
+    if (!pass || !S.features.season.passEnabled) {
+      el.passBox.innerHTML = '<div class="board-empty">Сезонный пропуск отключён.</div>';
+      if (el.passStatus) el.passStatus.textContent = '';
+      return;
+    }
+    if (el.passStatus) {
+      el.passStatus.textContent = `Уровень ${pass.tier}/${pass.maxTier} · ${pass.xp} XP${pass.paid ? ' · платный' : ''}`;
+    }
+    const button = pass.paid
+      ? ''
+      : `<button class="btn btn--primary small" data-pass-buy>Купить платный пропуск · ${pass.price} монет</button>`;
+    const tiers = (pass.tiers || []).map((t) => {
+      const free = t.free.claimed
+        ? '<span class="pass-claimed">✓</span>'
+        : t.free.available
+          ? `<button class="btn btn--primary small" data-pass-claim="${t.tier}" data-pass-track="free">Забрать</button>`
+          : `<span class="${t.unlocked ? '' : 'muted'}">${esc(t.free.label)}</span>`;
+      let paid;
+      if (t.paid.claimed) paid = '<span class="pass-claimed">✓</span>';
+      else if (t.paid.available) paid = `<button class="btn btn--primary small" data-pass-claim="${t.tier}" data-pass-track="paid">Забрать</button>`;
+      else paid = `<span class="${t.unlocked ? '' : 'muted'}">${pass.paid ? '' : '🔒 '}${esc(t.paid.label)}</span>`;
+      return `<div class="pass-tier ${t.unlocked ? 'is-open' : ''}">
+        <span class="pass-tier__num">${t.tier}</span>
+        <div class="pass-tier__line"><b>Бесплатно:</b> ${free}</div>
+        <div class="pass-tier__line pass-tier__line--paid"><b>Платно:</b> ${paid}</div>
+      </div>`;
+    }).join('');
+    el.passBox.innerHTML = `
+      <div class="pass-head">
+        <div class="pass-bar"><i style="width:${Math.round((pass.xp / (pass.maxTier * 20)) * 100)}%"></i></div>
+        <span>${pass.nextXp != null ? `до следующего уровня: ${pass.nextXp} XP` : 'Максимальный уровень!'}</span>
+        ${button}
+      </div>
+      <div class="pass-tiers">${tiers}</div>
+    `;
+  }
+
+  function renderProfileExtras() {
+    if (!el.profExtra && !el.profHistory) return;
+    const p = S.profile;
+    if (!p) return;
+    const stats = p.stats || {};
+    const winrate = p.games > 0 ? Math.round((p.wins / p.games) * 100) : 0;
+    const suits = stats.trumpSuit || {};
+    const favSuit = Object.keys(SUIT).reduce((best, s) => ((suits[s] || 0) > (suits[best] || 0) ? s : best), 's');
+    const favText = (suits[favSuit] || 0) > 0 ? `${SUIT[favSuit]} (${suits[favSuit]})` : '—';
+    if (el.profExtra) {
+      el.profExtra.innerHTML = `
+        <div class="extra-grid">
+          <div class="extra-item"><b>${winrate}%</b><span>побед</span></div>
+          <div class="extra-item"><b>${favText}</b><span>любимый козырь</span></div>
+          <div class="extra-item"><b>${stats.combos || 0}</b><span>мульти-ходов</span></div>
+          <div class="extra-item"><b>${p.likes || 0}</b><span>лайков</span></div>
+          <div class="extra-item"><b>${p.duelWins || 0}</b><span>побед в дуэлях</span></div>
+        </div>
+      `;
+    }
+    if (el.profHistory) {
+      const hist = (p.history || []).slice(0, 8);
+      if (!hist.length) {
+        el.profHistory.innerHTML = '<div class="board-empty">История матчей появится после первой партии.</div>';
+      } else {
+        el.profHistory.innerHTML = hist.map((h) => {
+          const label = h.outcome === 'win' ? 'Победа' : h.outcome === 'draw' ? 'Ничья' : 'Поражение';
+          const cls = h.outcome === 'win' ? 'good' : h.outcome === 'draw' ? 'muted' : 'bad';
+          const delta = h.delta ? ` · ${h.delta > 0 ? '+' : ''}${h.delta}` : '';
+          const opp = h.opp ? ` · ${esc(h.opp)}` : '';
+          const mode = h.mode === 'bot' ? 'бот' : `${h.players} ${plural(h.players, 'игрок', 'игрока', 'игроков')}`;
+          const date = new Date(h.at).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+          return `<div class="history-row">
+            <span class="history-row__res ${cls}">${label}</span>
+            <span class="history-row__meta">${mode}${opp}${delta} · +${h.coins || 0} монет</span>
+            <span class="history-row__date">${date}</span>
+          </div>`;
+        }).join('');
+      }
+    }
+  }
+
+  function renderTablesTitles() {
+    const p = S.profile;
+    if (!p) return;
+    if (el.tablesGrid) {
+      el.tablesGrid.innerHTML = (S.tables || []).map((t) => {
+        const owned = t.owned;
+        const selected = p.table === t.id;
+        const price = !owned ? `<span class="back-card__price">${t.price}</span>` : '';
+        return `<button class="table-card ${selected ? 'is-selected' : ''} ${owned ? '' : 'is-locked'}"
+          data-table-id="${esc(t.id)}"
+          style="background:linear-gradient(160deg, ${t.colors[0]}, ${t.colors[1]})">
+          <span class="table-card__inner">♠</span>
+          ${price}
+          <span class="back-card__label">${esc(t.title)}</span>
+        </button>`;
+      }).join('');
+    }
+    if (el.titlesGrid) {
+      el.titlesGrid.innerHTML = (S.titles || []).map((t) => {
+        if (!t.id) return '';
+        const status = t.active ? 'Выбран' : t.owned ? 'Выбрать' : t.locked ? 'Закрыт' : `${t.price} монет`;
+        return `<button class="title-chip ${t.active ? 'is-selected' : ''} ${t.owned ? '' : 'is-locked'}"
+          data-title-id="${esc(t.id)}">
+          <b>${esc(t.title)}</b><span>${status}</span>
+        </button>`;
+      }).join('');
+    }
   }
 
   function renderInvite() {
@@ -911,6 +1207,23 @@
     el.inviteLink.textContent = link;
     el.inviteLink.title = link;
     el.friendsCount.textContent = String(S.profile.friends || 0);
+    if (el.refActiveCount) {
+      el.refActiveCount.textContent = `${S.profile.refActive || 0} сыграли`;
+    }
+    if (el.friendsList) {
+      const list = S.referrals || [];
+      if (!list.length) {
+        el.friendsList.innerHTML = '<div class="board-empty">Пока никого. Поделитесь ссылкой — друг появится здесь.</div>';
+      } else {
+        el.friendsList.innerHTML = list.map((f) => `
+          <div class="friend-row">
+            <b>${esc(f.name)}</b>
+            <span>${f.active ? '✓ сыграл первую партию' : 'пришёл, ждём первую партию'}</span>
+            <small>${f.games || 0} ${plural(f.games || 0, 'матч', 'матча', 'матчей')}</small>
+          </div>
+        `).join('');
+      }
+    }
   }
 
   /* ---------------- game render ---------------- */
@@ -1014,7 +1327,11 @@
       setAvatar(el.oppAvatar, opp);
       el.oppName.textContent = opp.name;
       const takeNote = game.phase === 'take' ? ' · берёт' : '';
-      el.oppMeta.textContent = `${opp.rating} · ${game.oppCards} ${plural(game.oppCards, 'карта', 'карты', 'карт')}${opp.bot ? ' · бот' : ''}${takeNote}`;
+      const botNote = opp.bot
+        ? ` · бот${room.botDifficulty ? ' (' + (DIFF_LABEL[room.botDifficulty] || room.botDifficulty) + ')' : ''}`
+        : '';
+      const duelNote = room.bet ? ` · дуэль ${room.bet}` : '';
+      el.oppMeta.textContent = `${opp.rating} · ${game.oppCards} ${plural(game.oppCards, 'карта', 'карты', 'карт')}${botNote}${takeNote}${duelNote}`;
       el.oppChip.classList.toggle('is-offline', !opp.connected);
       renderOppHand(game.oppCards, opp.back);
     }
@@ -1027,9 +1344,27 @@
     renderHand(game, room);
     renderActions(game, room);
     renderTurnNote(game, room);
+    scheduleHint(game, room);
 
     if (S.lastMoves >= 0 && game.moves > S.lastMoves) playSound('card');
     S.lastMoves = game.moves;
+  }
+
+  function scheduleHint(game, room) {
+    clearTimeout(S.hintTimer);
+    S.hintTimer = null;
+    if (!S.features.hints.enabled || !game || game.over || game.turn !== room.you) return;
+    const key = `${room.code}:${game.moves}:${game.turn}:${game.phase}`;
+    const delay = Math.max(1, Number(S.features.hints.delaySec) || 7) * 1000;
+    S.hintTimer = setTimeout(() => {
+      const cur = S.room;
+      if (!cur || !cur.game || cur.game.over) return;
+      if (`${cur.code}:${cur.game.moves}:${cur.game.turn}:${cur.game.phase}` !== key) return;
+      if (cur.game.turn !== cur.you) return;
+      let target = document.querySelector('#hand .card.is-playable');
+      if (!target) target = document.querySelector('#actions .act');
+      if (target) target.classList.add('is-hinted');
+    }, delay);
   }
 
   function renderOppHand(count, back) {
@@ -1267,7 +1602,15 @@
     } else {
       stats.push('<div class="result__stat"><b>—</b><span>рейтинг</span></div>');
     }
-    stats.push(`<div class="result__stat"><b>+${coins}</b><span>монет</span></div>`);
+    stats.push(`<div class="result__stat"><b id="resultCoinsValue">+${coins}</b><span>монет</span></div>`);
+    if (room.bet > 0 && result.duel) {
+      const duel = result.duel;
+      const wonPot = duel.winner === me;
+      const refunded = duel.refunded;
+      const value = wonPot ? `+${duel.pool}` : refunded ? `${duel.bet}↩` : `−${duel.bet}`;
+      const cls = wonPot ? '' : refunded ? '' : 'negative';
+      stats.push(`<div class="result__stat"><b class="${cls}">${value}</b><span>банк дуэли</span></div>`);
+    }
 
     const unlocked = result.unlocked && result.unlocked[me] ? result.unlocked[me] : [];
     if (unlocked.length) {
@@ -1279,6 +1622,20 @@
     }
 
     el.resultStats.innerHTML = stats.join('');
+    if (el.btnDoubleReward) {
+      const canDouble = S.features.ads.doubleReward && coins > 0 && !(result.doubled && result.doubled[me]);
+      el.btnDoubleReward.hidden = !canDouble;
+      el.btnDoubleReward.disabled = false;
+    }
+    if (el.btnLike) {
+      el.btnLike.hidden = room.mode === 'bot';
+      el.btnLike.disabled = false;
+      el.btnLike.textContent = '👍 Лайк сопернику';
+    }
+    if (el.btnReport) {
+      el.btnReport.hidden = room.mode === 'bot' || !S.features.moderation.reportsEnabled;
+      el.btnReport.disabled = false;
+    }
     el.resultModal.hidden = false;
 
     if (win) {
@@ -1331,12 +1688,13 @@
       }).join('');
     }
     if (el.waitHint) {
+      const bet = room && room.bet ? `Дуэль на ${room.bet} монет · банк ${room.bet * 2} · ` : '';
       if (have >= capacity) {
-        el.waitHint.textContent = 'Все за столом. Ждём, пока все игроки будут на связи…';
+        el.waitHint.textContent = bet + 'Все за столом. Ждём, пока все игроки будут на связи…';
       } else if (capacity > 2) {
-        el.waitHint.textContent = 'Стол на ' + capacity + ' · за столом ' + have + ' · ждём ещё ' + need + '. Ссылка работает, даже если закрыть окно.';
+        el.waitHint.textContent = bet + 'Стол на ' + capacity + ' · за столом ' + have + ' · ждём ещё ' + need + '. Ссылка работает, даже если закрыть окно.';
       } else {
-        el.waitHint.textContent = 'Ждём соперника. Ссылка работает, даже если закрыть окно.';
+        el.waitHint.textContent = bet + 'Ждём соперника. Ссылка работает, даже если закрыть окно.';
       }
     }
     el.waitModal.hidden = false;
@@ -1774,6 +2132,131 @@
   /* ---------------- wiring ---------------- */
 
 
+  function renderDuelBets() {
+    if (!el.duelBets) return;
+    const f = S.features.duel || {};
+    const bets = (f.enabled ? (f.bets || []) : [0]).map(Number).filter((b) => b >= 0);
+    if (!bets.includes(0)) bets.unshift(0);
+    if (!bets.includes(Number(S.duelBet))) S.duelBet = 0;
+    el.duelBets.innerHTML = bets.map((b) => `<button class="size-chip ${b === Number(S.duelBet) ? 'is-active' : ''}" type="button" data-bet="${b}">${b === 0 ? 'Без ставки' : b + ' монет'}</button>`).join('');
+    const visible = S.tableSize === 2 && bets.length > 1;
+    const prev = el.duelBets.previousElementSibling;
+    const label = prev && prev.classList.contains('bet-label') ? prev : null;
+    if (label) label.hidden = !visible;
+    el.duelBets.hidden = !visible;
+  }
+
+  function openBotModal() {
+    if (!S.features.bot.enabled) {
+      toast('Игра с ботом сейчас отключена', 'info');
+      return;
+    }
+    const bf = S.features.bot;
+    const diffs = [];
+    if (bf.easy) diffs.push(['easy', 'Лёгкий', 'Ошибается и часто берёт']);
+    if (bf.normal) diffs.push(['normal', 'Обычный', 'Ровная игра']);
+    if (bf.hard) diffs.push(['hard', 'Сложный', 'Отбивается и подкидывает по максимуму']);
+    if (!diffs.length) diffs.push(['normal', 'Обычный', 'Ровная игра']);
+    if (el.botDiffButtons) {
+      el.botDiffButtons.innerHTML = diffs.map(([id, title, hint]) => `
+        <button class="bot-diff" type="button" data-bot-diff="${id}">
+          <b>${title}</b><span>${hint}</span>
+        </button>`).join('');
+    }
+    const modal = document.getElementById('botModal');
+    if (modal) modal.hidden = false;
+  }
+
+  function renderTutorial() {
+    const step = TUTORIAL_STEPS[S.tutorialStep] || TUTORIAL_STEPS[0];
+    if (el.tutorialBody) {
+      el.tutorialBody.innerHTML = `<div class="tutorial-icon">${step.icon}</div><h2>${esc(step.title)}</h2><p>${esc(step.text)}</p>`;
+    }
+    if (el.tutorialDots) {
+      el.tutorialDots.innerHTML = TUTORIAL_STEPS.map((_, i) => `<span class="${i === S.tutorialStep ? 'is-active' : ''}"></span>`).join('');
+    }
+    const next = document.getElementById('btnTutorialNext');
+    if (next) next.textContent = S.tutorialStep >= TUTORIAL_STEPS.length - 1 ? 'Понятно, играем' : 'Далее';
+  }
+
+  function openTutorial() {
+    S.tutorialStep = 0;
+    renderTutorial();
+    if (el.tutorialModal) el.tutorialModal.hidden = false;
+  }
+
+  function closeTutorial() {
+    if (el.tutorialModal) el.tutorialModal.hidden = true;
+    if (S.profile && !S.profile.tutorialDone) {
+      S.profile.tutorialDone = true;
+      wsSend({ t: 'tutorial_done' });
+    }
+  }
+
+  function openWheel() {
+    if (!S.features.wheel.enabled) {
+      toast('Колесо фортуны сейчас отключено', 'info');
+      return;
+    }
+    const p = S.profile;
+    const spun = Boolean(p && p.wheel && p.wheel.last === todayUtc());
+    if (el.wheelModal) el.wheelModal.hidden = false;
+    if (el.wheelResult) el.wheelResult.textContent = spun ? 'Сегодня уже крутили — приходите завтра.' : '';
+    if (el.btnWheelSpin) {
+      el.btnWheelSpin.disabled = spun || S.wheelSpinning;
+      el.btnWheelSpin.textContent = spun ? 'На сегодня всё' : 'Крутить';
+    }
+    if (el.wheelDial && !S.wheelSpinning) {
+      el.wheelDial.style.transition = 'none';
+      el.wheelDial.style.transform = 'rotate(0deg)';
+    }
+  }
+
+  function spinWheel() {
+    if (S.wheelSpinning) return;
+    if (!S.features.wheel.enabled) return;
+    const p = S.profile;
+    if (p && p.wheel && p.wheel.last === todayUtc()) {
+      toast('Сегодня уже крутили — приходите завтра', 'info');
+      return;
+    }
+    S.wheelSpinning = true;
+    if (el.btnWheelSpin) el.btnWheelSpin.disabled = true;
+    if (el.wheelResult) el.wheelResult.textContent = 'Крутим…';
+    wsSend({ t: 'wheel_spin' });
+  }
+
+  function onWheelResult(msg) {
+    if (!msg.ok) {
+      S.wheelSpinning = false;
+      if (el.btnWheelSpin) {
+        el.btnWheelSpin.disabled = true;
+        el.btnWheelSpin.textContent = 'На сегодня всё';
+      }
+      if (el.wheelResult) {
+        el.wheelResult.textContent = msg.reason === 'disabled'
+          ? 'Колесо сейчас отключено.'
+          : 'Сегодня уже крутили — приходите завтра.';
+      }
+      return;
+    }
+    const deg = 360 * 5 + Math.floor(Math.random() * 360);
+    if (el.wheelDial) {
+      el.wheelDial.style.transition = 'transform 2.2s cubic-bezier(.2, .8, .2, 1)';
+      el.wheelDial.style.transform = `rotate(${deg}deg)`;
+    }
+    setTimeout(() => {
+      S.wheelSpinning = false;
+      if (el.wheelResult) el.wheelResult.textContent = `Ваш выигрыш: ${msg.prize.label}`;
+      if (el.btnWheelSpin) {
+        el.btnWheelSpin.disabled = true;
+        el.btnWheelSpin.textContent = 'На сегодня всё';
+      }
+      if (S.profile) S.profile.wheel = { last: todayUtc() };
+      renderHome();
+    }, 2300);
+  }
+
   function injectModalClose() {
     document.querySelectorAll('.modal__card').forEach((card) => {
       const modal = card.closest('.modal');
@@ -1795,6 +2278,10 @@
           const home = document.getElementById('btnResultHome');
           if (home) home.click();
           else modal.hidden = true;
+          return;
+        }
+        if (modal.id === 'tutorialModal') {
+          closeTutorial();
           return;
         }
         modal.hidden = true;
@@ -1823,6 +2310,7 @@
         [...el.tableSize.querySelectorAll('[data-size]')].forEach((node) => {
           node.classList.toggle('is-active', node === chip);
         });
+        renderDuelBets();
         playSound('click');
       });
     }
@@ -1858,18 +2346,130 @@
 
     $('#btnBot').addEventListener('click', () => {
       playSound('click');
-      wsSend({ t: 'play_bot', size: S.tableSize, gameMode: S.gameMode });
+      openBotModal();
     });
 
     $('#btnFriend').addEventListener('click', () => {
       playSound('click');
       $('#joinCode').value = '';
+      renderDuelBets();
       el.friendModal.hidden = false;
     });
 
     $('#btnCreateRoom').addEventListener('click', () => {
       el.friendModal.hidden = true;
-      wsSend({ t: 'create_room', size: S.tableSize, gameMode: S.gameMode, password: (document.getElementById('roomPass') || {}).value || '' });
+      wsSend({
+        t: 'create_room',
+        size: S.tableSize,
+        gameMode: S.gameMode,
+        password: (document.getElementById('roomPass') || {}).value || '',
+        bet: S.tableSize === 2 ? Number(S.duelBet) || 0 : 0,
+      });
+    });
+
+    const btnBotCancel = document.getElementById('btnBotCancel');
+    if (btnBotCancel) btnBotCancel.addEventListener('click', () => { document.getElementById('botModal').hidden = true; });
+
+    if (el.btnWheel) el.btnWheel.addEventListener('click', () => { playSound('click'); openWheel(); });
+    if (el.btnHowTo) el.btnHowTo.addEventListener('click', () => { playSound('click'); openTutorial(); });
+    const btnWheelClose = document.getElementById('btnWheelClose');
+    if (btnWheelClose) btnWheelClose.addEventListener('click', () => { el.wheelModal.hidden = true; });
+    if (el.btnWheelSpin) el.btnWheelSpin.addEventListener('click', () => { playSound('click'); spinWheel(); });
+    const btnTutorialNext = document.getElementById('btnTutorialNext');
+    if (btnTutorialNext) {
+      btnTutorialNext.addEventListener('click', () => {
+        playSound('click');
+        if (S.tutorialStep < TUTORIAL_STEPS.length - 1) {
+          S.tutorialStep += 1;
+          renderTutorial();
+        } else {
+          closeTutorial();
+        }
+      });
+    }
+    if (el.btnDoubleReward) {
+      el.btnDoubleReward.addEventListener('click', async () => {
+        if (S.adBusy) return;
+        S.adBusy = true;
+        el.btnDoubleReward.disabled = true;
+        playSound('click');
+        adOverlay(true);
+        await new Promise((resolve) => setTimeout(resolve, 5000));
+        adOverlay(false);
+        S.adBusy = false;
+        wsSend({ t: 'double_reward' });
+      });
+    }
+    if (el.btnLike) {
+      el.btnLike.addEventListener('click', () => {
+        playSound('click');
+        wsSend({ t: 'like' });
+        el.btnLike.disabled = true;
+        el.btnLike.textContent = 'Лайк отправлен';
+      });
+    }
+    if (el.btnReport) {
+      el.btnReport.addEventListener('click', () => {
+        if (!window.confirm('Отправить жалобу модератору на соперника?')) return;
+        playSound('click');
+        wsSend({ t: 'report', reason: 'Жалоба из партии' });
+        el.btnReport.disabled = true;
+        el.btnReport.textContent = 'Жалоба отправлена';
+      });
+    }
+
+    if (el.duelBets) {
+      el.duelBets.addEventListener('click', (event) => {
+        const chip = event.target.closest('[data-bet]');
+        if (!chip) return;
+        S.duelBet = Number(chip.dataset.bet) || 0;
+        playSound('click');
+        renderDuelBets();
+      });
+    }
+
+    document.addEventListener('click', (event) => {
+      const quest = event.target.closest('[data-quest-claim]');
+      if (quest) {
+        playSound('click');
+        wsSend({ t: 'quest_claim', scope: quest.dataset.questScope, id: quest.dataset.questClaim });
+        return;
+      }
+      if (event.target.closest('[data-chest-claim]')) {
+        playSound('click');
+        wsSend({ t: 'chest_claim' });
+        return;
+      }
+      const passClaim = event.target.closest('[data-pass-claim]');
+      if (passClaim) {
+        playSound('click');
+        wsSend({ t: 'pass_claim', tier: Number(passClaim.dataset.passClaim), track: passClaim.dataset.passTrack });
+        return;
+      }
+      if (event.target.closest('[data-pass-buy]')) {
+        playSound('click');
+        wsSend({ t: 'pass_buy' });
+        return;
+      }
+      const tableBtn = event.target.closest('[data-table-id]');
+      if (tableBtn) {
+        playSound('click');
+        wsSend({ t: 'buy_table', tableId: tableBtn.dataset.tableId });
+        return;
+      }
+      const titleBtn = event.target.closest('[data-title-id]');
+      if (titleBtn) {
+        playSound('click');
+        wsSend({ t: 'buy_title', titleId: titleBtn.dataset.titleId });
+        return;
+      }
+      const botDiff = event.target.closest('[data-bot-diff]');
+      if (botDiff) {
+        playSound('click');
+        const modal = document.getElementById('botModal');
+        if (modal) modal.hidden = true;
+        wsSend({ t: 'play_bot', size: S.tableSize, gameMode: S.gameMode, difficulty: botDiff.dataset.botDiff });
+      }
     });
 
     $('#btnJoinCode').addEventListener('click', () => {

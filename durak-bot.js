@@ -95,10 +95,62 @@ function chooseDefense(game, me) {
   return { type: 'beat', cardId: best.card.id, index: best.index };
 }
 
-function chooseBotAction(game, me) {
+function chooseEasyAction(game, me) {
+  if (game.phase === 'defend') {
+    const best = cheapestBeat(game.hands[me], game.table, game.trump);
+    if (best && Math.random() < 0.5) {
+      return { type: 'beat', cardId: best.card.id, index: best.index };
+    }
+    return { type: 'take' };
+  }
+  if (game.phase === 'attack' || game.phase === 'take') {
+    const can = game.canFor(me);
+    if (game.phase === 'take') {
+      if (Math.random() < 0.35 && can.play.length) {
+        return { type: 'play', cardId: can.play[Math.floor(Math.random() * can.play.length)] };
+      }
+      return can.pass ? { type: 'pass' } : null;
+    }
+    if (game.table.length > 0 && Math.random() < 0.4) {
+      return can.pass ? { type: 'pass' } : null;
+    }
+    if (!can.play.length) return can.pass ? { type: 'pass' } : null;
+    return { type: 'play', cardId: can.play[Math.floor(Math.random() * can.play.length)] };
+  }
+  return null;
+}
+
+function chooseHardAction(game, me) {
+  if (game.phase === 'defend') {
+    const best = cheapestBeat(game.hands[me], game.table, game.trump);
+    if (best) return { type: 'beat', cardId: best.card.id, index: best.index };
+    return { type: 'take' };
+  }
+  if (game.phase === 'take') {
+    return chooseTakeAttack(game, me) || { type: 'pass' };
+  }
+  if (game.phase === 'attack') {
+    const action = chooseAttack(game, me);
+    if (!action) return { type: 'pass' };
+    if (game.table.length === 0 && game.deck.length === 0 && game.hands[me].length <= 2) {
+      // В эндшпиле давим старшей некозырной картой.
+      const high = game.hands[me]
+        .filter((card) => card.s !== game.trump)
+        .sort((a, b) => b.r - a.r)[0];
+      if (high) return { type: 'play', cardId: high.id };
+    }
+    return action;
+  }
+  return null;
+}
+
+function chooseBotAction(game, me, difficulty = 'normal') {
   if (!game || game.over) return null;
   if (game.turnIndex !== me) return null;
   if (game.active && !game.active[me]) return null;
+  const level = difficulty === 'easy' || difficulty === 'hard' ? difficulty : 'normal';
+  if (level === 'easy') return chooseEasyAction(game, me);
+  if (level === 'hard') return chooseHardAction(game, me);
 
   if (game.phase === 'take') {
     return chooseTakeAttack(game, me) || { type: 'pass' };

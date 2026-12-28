@@ -366,6 +366,31 @@ class Social {
     return { finished: true, winners, pool };
   }
 
+  nextDailyStart(hourMsk, now = Date.now()) {
+    const hour = Math.max(0, Math.min(23, Math.round(Number(hourMsk) || 19)));
+    const hourUtc = (hour - 3 + 24) % 24;
+    const d = new Date(now);
+    let start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hourUtc, 0, 0);
+    if (start <= now) start += 86400000;
+    return start;
+  }
+
+  ensureDailyTournament(opts = {}) {
+    const startsAt = this.nextDailyStart(opts.hourMsk, Date.now());
+    const existing = this.data.tournaments.find((t) => t.auto && t.status === 'upcoming' && t.startsAt === startsAt);
+    if (existing) return { tournament: existing, created: false };
+    const tour = this.createTournament({
+      title: 'Турнир дня',
+      startsAt,
+      fee: 0,
+      bonus: Math.max(0, Math.round(Number(opts.bonus) || 0)),
+      size: [2, 3, 4, 5, 6].includes(Number(opts.size)) ? Number(opts.size) : 6,
+    });
+    tour.auto = true;
+    this.save();
+    return { tournament: tour, created: true };
+  }
+
   deleteClan(id) {
     this.data.clans = this.data.clans.filter((c) => c.id !== id);
     delete this.data.chats[id];

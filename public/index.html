@@ -7,7 +7,7 @@
   <meta name="description" content="Дурак онлайн — карточная игра для MAX. Быстрый матч, друзья, рейтинг.">
   <title>Дурак онлайн — MAX</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0820'/%3E%3Cpath d='M32 12c8 7 16 13 16 21a9 9 0 0 1-14 7l-2-2-2 2a9 9 0 0 1-14-7c0-8 8-14 16-21z' fill='%23f5c451'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="durak-styles.css?v=30">
+  <link rel="stylesheet" href="durak-styles.css?v=31">
 </head>
 <body>
   <div class="app" id="app">
@@ -40,6 +40,7 @@
               <div class="eyebrow">С возвращением</div>
               <div class="profile-strip__name" id="homeName">Игрок</div>
               <div class="profile-strip__meta"><b id="homeRank">1000</b> рейтинг · серия <b id="homeStreak">0</b></div>
+              <div class="league-line" id="homeLeague"></div>
             </div>
             <div class="streak-badge" id="streakBadge">0</div>
           </div>
@@ -83,6 +84,12 @@
             <button class="pill pill--link" id="btnInvite">Пригласить друга</button>
             <button class="pill pill--link" id="btnShop">Магазин</button>
           </div>
+          <div class="pill-row">
+            <button class="pill pill--link" id="btnWheel">🎁 Колесо фортуны</button>
+            <button class="pill pill--link" id="btnHowTo">Как играть</button>
+          </div>
+
+          <div class="home-quests" id="questsBox"></div>
 
           <div class="section-head">
             <h2>Топ игроков</h2>
@@ -150,6 +157,7 @@
           <div class="segmented" id="boardTabs">
             <button class="seg is-active" data-period="all">Всё время</button>
             <button class="seg" data-period="week">Неделя</button>
+            <button class="seg" data-period="season">Сезон</button>
           </div>
           <div class="section-head">
             <h2>Сейчас онлайн</h2>
@@ -175,8 +183,21 @@
             <div class="avatar avatar--xl" id="profAvatar"></div>
             <h1 class="profile-hero__name" id="profName">Игрок</h1>
             <p class="profile-hero__sub" id="profSub">MAX · рейтинг 1000</p>
+            <div class="league-line" id="profLeague"></div>
             <div class="profile-stats" id="profStats"></div>
           </div>
+
+          <div class="section-head">
+            <h2>Сезонный пропуск</h2>
+            <span class="muted" id="passStatus"></span>
+          </div>
+          <div class="pass-box" id="passBox"></div>
+
+          <div class="section-head">
+            <h2>Статистика</h2>
+          </div>
+          <div class="prof-extra" id="profExtra"></div>
+          <div class="prof-history" id="profHistory"></div>
 
           <div class="section-head">
             <h2>Достижения</h2>
@@ -190,6 +211,16 @@
           </div>
           <div class="backs" id="backsGrid"></div>
 
+          <div class="section-head">
+            <h2>Столы</h2>
+          </div>
+          <div class="tables-grid" id="tablesGrid"></div>
+
+          <div class="section-head">
+            <h2>Титулы</h2>
+          </div>
+          <div class="titles-grid" id="titlesGrid"></div>
+
           <button class="btn btn--glass btn--wide" id="btnSound">Звук: включён</button>
           <p class="demo-note" id="demoNote" hidden>Демо-режим. Внутри MAX имя и аватар подтянутся автоматически.</p>
         </div>
@@ -200,7 +231,7 @@
           <div class="page-head">
             <div>
               <h1 class="page-title">Пригласи друга</h1>
-              <p class="page-sub">+100 монет вам и другу за первый вход по ссылке.</p>
+              <p class="page-sub">Другу — 100 монет, вам — бонусы за вход и первую партию друга.</p>
             </div>
             <div class="page-emblem">✦</div>
           </div>
@@ -216,12 +247,18 @@
           <div class="steps">
             <div class="step"><span>1</span><p>Отправьте ссылку другу в MAX.</p></div>
             <div class="step"><span>2</span><p>Он открывает игру и сразу получает 100 монет.</p></div>
-            <div class="step"><span>3</span><p>Вы получаете 100 монет и засчитываете друга.</p></div>
+            <div class="step"><span>3</span><p>Вы получаете +50 монет сразу и ещё +100, когда друг сыграет первую партию.</p></div>
           </div>
+
+          <div class="section-head">
+            <h2>Мои друзья</h2>
+            <span class="muted" id="refActiveCount"></span>
+          </div>
+          <div class="friends-list" id="friendsList"></div>
 
           <div class="reward-note">
             <b>За 5 друзей</b>
-            <span>достижение «Амбассадор» и 400 монет сверху</span>
+            <span>титул «Амбассадор», достижение и 400 монет сверху</span>
           </div>
         </div>
       </section>
@@ -291,6 +328,8 @@
       <div class="modal__card">
         <h2>Игра с другом</h2>
         <p class="modal__text">Создайте комнату и отправьте ссылку или введите код друга.</p>
+        <div class="bet-label">Дуэль на монеты (для стола 1×1)</div>
+        <div class="bet-row" id="duelBets"></div>
         <div class="code-input"><input id="roomPass" maxlength="4" placeholder="ПАРОЛЬ (необязательно)" inputmode="numeric" autocomplete="off" spellcheck="false"></div>
         <button class="btn btn--primary" id="btnCreateRoom">Создать комнату</button>
         <div class="code-input">
@@ -307,9 +346,54 @@
         <h2 id="resultTitle">Победа</h2>
         <p class="modal__text" id="resultSub"></p>
         <div class="result__stats" id="resultStats"></div>
+        <button class="btn btn--primary" id="btnDoubleReward" hidden>×2 награда за рекламу</button>
+        <div class="result-social">
+          <button class="btn btn--glass small" id="btnLike">👍 Лайк сопернику</button>
+          <button class="btn btn--ghost small" id="btnReport">Пожаловаться</button>
+        </div>
         <button class="btn btn--primary" id="btnRematch">Реванш</button>
         <button class="btn btn--glass" id="btnShareResult">Поделиться результатом</button>
         <button class="btn btn--ghost" id="btnResultHome">На главную</button>
+      </div>
+    </div>
+
+    <div class="modal" id="botModal" hidden>
+      <div class="modal__card">
+        <h2>Игра с ботом</h2>
+        <p class="modal__text">Выберите сложность соперника.</p>
+        <div class="bot-diffs" id="botDiffButtons"></div>
+        <button class="btn btn--ghost" id="btnBotCancel">Отмена</button>
+      </div>
+    </div>
+
+    <div class="modal" id="tutorialModal" hidden>
+      <div class="modal__card modal__card--tutorial">
+        <div class="eyebrow">Как играть</div>
+        <div class="tutorial-body" id="tutorialBody"></div>
+        <div class="tutorial-dots" id="tutorialDots"></div>
+        <button class="btn btn--primary" id="btnTutorialNext">Далее</button>
+      </div>
+    </div>
+
+    <div class="modal" id="wheelModal" hidden>
+      <div class="modal__card">
+        <div class="eyebrow">Колесо фортуны</div>
+        <h2>Один бесплатный прокрут в день</h2>
+        <div class="wheel">
+          <div class="wheel__pointer"></div>
+          <div class="wheel__dial" id="wheelDial">
+            <div class="wheel__center">♠</div>
+          </div>
+        </div>
+        <div class="wheel-prizes">
+          <span>20–150 монет</span>
+          <span>рубашки</span>
+          <span>стол</span>
+          <span>титул</span>
+        </div>
+        <p class="modal__text modal__text--hint" id="wheelResult"></p>
+        <button class="btn btn--primary" id="btnWheelSpin">Крутить</button>
+        <button class="btn btn--ghost" id="btnWheelClose">Закрыть</button>
       </div>
     </div>
 
@@ -350,6 +434,6 @@
   </div>
 
   <script src="https://st.max.ru/js/max-web-app.js" async></script>
-  <script src="durak-app.js?v=34" defer></script>
+  <script src="durak-app.js?v=35" defer></script>
 </body>
 </html>
