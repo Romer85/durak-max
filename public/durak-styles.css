@@ -2881,3 +2881,134 @@ img {
 .modal__x:hover { background: rgba(255,255,255,.14); }
 
 .modal[hidden] { display: none !important; }
+
+/* ---------- multiplayer table polish ---------- */
+.game.is-multi {
+  --cw: clamp(44px, 11.6vw, 58px);
+  gap: 3px;
+}
+.game.is-multi .game-top {
+  min-height: 44px;
+}
+.game.is-multi .opp-row {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 6px;
+  margin: 2px 0 0;
+  padding: 2px 2px 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+.game.is-multi .opp-row::-webkit-scrollbar { display: none; }
+.game.is-multi .opp-chip {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+  padding: 4px 8px 4px 4px;
+}
+.game.is-multi .opp-chip.is-turn {
+  background: rgba(242, 182, 74, .12);
+  box-shadow: 0 0 0 1px rgba(242, 182, 74, .35) inset, 0 0 14px rgba(242, 182, 74, .18);
+}
+.game.is-multi .opp-chip.is-defender {
+  background: rgba(255, 111, 97, .1);
+}
+.game.is-multi .opp-chip__role {
+  font-size: 8.5px;
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: rgba(242, 182, 74, .12);
+  white-space: nowrap;
+}
+.game.is-multi .opp-chip.is-defender .opp-chip__role,
+.game.is-multi .opp-chip.is-taking .opp-chip__role {
+  color: #ff9c8e;
+  background: rgba(255, 111, 97, .14);
+}
+.opp-chip.is-offline {
+  opacity: .55;
+}
+.opp-chip.is-taking {
+  border-color: rgba(255, 111, 97, .8);
+}
+.game.is-multi .board {
+  gap: 4px;
+  padding: 6px 4px;
+  margin: 2px 0;
+  border-radius: 20px;
+}
+.game.is-multi .board::before {
+  font-size: clamp(110px, 32vw, 180px);
+}
+.game.is-multi .table {
+  gap: calc(var(--cw) * 0.06);
+}
+.game.is-multi .hand {
+  min-height: calc(var(--cw) * 1.58);
+}
+
+/* ---------- action buttons / selection ---------- */
+.act--primary {
+  background: linear-gradient(180deg, #8be8ad, #2fa865);
+  color: #06180e;
+  border-color: transparent;
+  box-shadow: 0 8px 20px rgba(47, 168, 101, 0.28);
+}
+.actions {
+  flex-wrap: wrap;
+  padding-bottom: 2px;
+}
+.card.is-selected {
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 12px 24px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.85);
+}
+
+/* ---------- waiting room players ---------- */
+.wait-players {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 6px;
+}
+.wait-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--stroke);
+  font-size: 12.5px;
+  text-align: left;
+}
+.wait-player b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wait-player > span:last-child {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.wait-player__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #54d68a;
+  box-shadow: 0 0 8px rgba(84, 214, 138, 0.7);
+  flex: 0 0 8px;
+}
+.wait-player.is-offline {
+  opacity: .6;
+}
+.wait-player.is-offline .wait-player__dot {
+  background: #ffb347;
+  box-shadow: none;
+}

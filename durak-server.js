@@ -20,6 +20,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'durak-data.json');
 const TURN_LIMIT_MS = 90000;
 const DISCONNECT_GRACE_MS = 60000;
+const WAITING_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 const EMOTES = ['Бито!', 'Ну и карта…', 'Ха-ха!', 'Реванш?', 'Думай быстрее', 'Красиво'];
 
 const store = new Store(DATA_FILE);
@@ -248,7 +249,8 @@ function handleAuth(conn, msg) {
       room.connected[idx] = true;
       clearTimeout(room.graceTimers[idx]);
       room.graceTimers[idx] = null;
-      broadcastRoom(room);
+      room.lastActivity = Date.now();
+      if (!maybeStartWaitingRoom(room)) broadcastRoom(room);
     } else {
       session.roomCode = null;
     }
@@ -258,9 +260,14 @@ function handleAuth(conn, msg) {
     const code = startParam.slice(2).toUpperCase();
     if (rooms.has(code)) joinRoom(uid, code);
     else toast(uid, 'Комната по ссылке уже закрыта', 'bad');
+  } else if (!session.roomCode && startParam.startsWith('r_') && rooms.has(startParam.slice(2).toUpperCase())) {
+    joinRoom(uid, startParam.slice(2));
   }
 
   if (!session.roomCode) sendRaw(conn, { t: 'no_room' });
+
+  // Любой игрок, зашедший в бота без комнаты, становится доступен для быстрого матча.
+  if (!session.roomCode) tryMatch();
 
   broadcastOnline();
 }
@@ -329,6 +336,18 @@ function createRoom(mode, meta, uids, start, size, gameMode) {
   return room;
 }
 
+function maybeStartWaitingRoom(room) {
+  if (!room || room.game || room.result) return false;
+  const capacity = room.size || 2;
+  if (room.meta.length < capacity) return false;
+  for (let i = 0; i < room.meta.length; i += 1) {
+    if (room.meta[i].bot) continue;
+    if (!room.connected[i]) return false;
+  }
+  startGame(room);
+  return true;
+}
+
 function startGame(room) {
   clearRoomTimers(room);
   room.result = null;
@@ -357,6 +376,7 @@ function roomView(room, idx) {
   return {
     code: room.code,
     mode: room.mode,
+    size: room.size || room.meta.length,
     gameMode: room.gameMode || 'classic',
     status: room.result ? 'over' : room.game ? 'playing' : 'waiting',
     you: idx,
@@ -428,7 +448,7 @@ function scheduleBot(room) {
       }
     }
     afterAction(room);
-  }, 650 + Math.random() * 900);
+  }, 350 + Math.random() * 550);
 }
 
 function scheduleTurn(room) {
@@ -461,6 +481,7 @@ function settle(room) {
     winner: game.winner,
     durak: game.durak,
     draw: game.draw,
+    drawByLimit: Boolean(game.drawByLimit),
     forfeit: Boolean(room.forfeit),
     ranked,
     finishedAt: Date.now(),
@@ -525,8 +546,15 @@ function joinQueue(uid, rawSize, rawMode) {
   const gameMode = rawMode === 'transfer' ? 'transfer' : 'classic';
   const session = sessions.get(uid);
   if (!session || !session.conn) return;
-  if (session.roomCode) leaveRoom(uid);
-  if (queue.some((entry) => entry.uid === uid)) return;
+  if (session.roomCode) {
+    const currentRoom = rooms.get(session.roomCode);
+    if (currentRoom && currentRoom.game && !currentRoom.game.over) return;
+    leaveRoom(uid);
+  }
+  if (queue.some((entry) => entry.uid === uid)) {
+    tryMatch();
+    return;
+  }
   queue.push({ uid, size, gameMode, since: Date.now() });
   send(uid, { t: 'queue', status: 'searching', size });
   session.queueTimer = setTimeout(() => {
@@ -535,6 +563,17 @@ function joinQueue(uid, rawSize, rawMode) {
     }
   }, 5000);
   tryMatch();
+}
+
+function idleOnlineUids() {
+  const out = [];
+  for (const [uid, session] of sessions.entries()) {
+    if (!session || !session.conn || session.roomCode) continue;
+    if (queue.some((entry) => entry.uid === uid)) continue;
+    if (!store.get(uid)) continue;
+    out.push(uid);
+  }
+  return out;
 }
 
 function removeFromQueue(uid) {
@@ -554,7 +593,7 @@ function tryMatch() {
     for (const size of [2, 3, 4, 5, 6]) {
       for (const gameMode of ['classic', 'transfer']) {
       const group = queue.filter((entry) => entry.size === size && entry.gameMode === gameMode);
-      if (group.length < size) continue;
+      if (!group.length) continue;
 
       for (let k = group.length - 1; k >= 0; k -= 1) {
         const session = sessions.get(group[k].uid);
@@ -564,9 +603,18 @@ function tryMatch() {
           group.splice(k, 1);
         }
       }
-      if (group.length < size) continue;
+
+      // К очереди подключаются и те, кто просто зашёл в бота и сидит на главном экране.
+      const idle = idleOnlineUids();
+      if (group.length + idle.length < size) continue;
 
       const picked = group.slice(0, size);
+      let need = size - picked.length;
+      for (const idleUid of idle) {
+        if (need <= 0) break;
+        picked.push({ uid: idleUid, size, gameMode, auto: true, since: Date.now() });
+        need -= 1;
+      }
       const profiles = picked.map((entry) => store.get(entry.uid));
       if (profiles.some((profile) => !profile)) continue;
 
@@ -644,8 +692,10 @@ function joinRoom(uid, rawCode, rawPass) {
   if (existingIdx >= 0) {
     room.connected[existingIdx] = true;
     clearTimeout(room.graceTimers[existingIdx]);
+    room.graceTimers[existingIdx] = null;
+    room.lastActivity = Date.now();
     session.roomCode = room.code;
-    broadcastRoom(room);
+    if (!maybeStartWaitingRoom(room)) broadcastRoom(room);
     return;
   }
 
@@ -664,9 +714,14 @@ function joinRoom(uid, rawCode, rawPass) {
   room.uids.push(uid);
   room.connected.push(true);
   room.graceTimers.push(null);
+  room.lastActivity = Date.now();
   session.roomCode = room.code;
-  if (room.meta.length >= capacity) startGame(room);
-  broadcastRoom(room);
+  if (!maybeStartWaitingRoom(room)) broadcastRoom(room);
+  else {
+    for (const meta of room.meta) {
+      if (meta.uid !== uid && !meta.bot) toast(meta.uid, `${profile.name} присоединился к столу`, 'good');
+    }
+  }
 }
 
 function startBotGame(uid, rawSize, rawMode) {
@@ -712,7 +767,20 @@ function leaveRoom(uid) {
     finishByForfeit(room, idx);
     room.connected[idx] = false;
   } else if (!room.game) {
-    destroyRoom(room);
+    // Комната ожидания: автор закрывает её, гость просто освобождает место.
+    if (idx === 0) {
+      for (const meta of room.meta) {
+        if (meta.uid !== uid && !meta.bot) toast(meta.uid, 'Комната закрыта', 'info');
+      }
+      destroyRoom(room);
+      return;
+    }
+    room.meta.splice(idx, 1);
+    room.uids.splice(idx, 1);
+    room.connected.splice(idx, 1);
+    room.graceTimers.splice(idx, 1);
+    room.lastActivity = Date.now();
+    broadcastRoom(room);
     return;
   } else {
     room.connected[idx] = false;
@@ -743,6 +811,9 @@ function handleAction(uid, msg) {
     room.game.act(idx, {
       type: action.type,
       cardId: typeof action.cardId === 'string' ? action.cardId : undefined,
+      cardIds: Array.isArray(action.cardIds)
+        ? action.cardIds.filter((id) => typeof id === 'string').slice(0, 6)
+        : undefined,
       index: Number.isInteger(action.index) ? action.index : undefined,
     });
   } catch (err) {
@@ -1082,16 +1153,16 @@ function handleDisconnect(conn) {
       if (current.connected[idx]) return;
       finishByForfeit(current, idx);
     }, DISCONNECT_GRACE_MS);
-  } else if (!room.game) {
-    setTimeout(() => {
-      const current = rooms.get(room.code);
-      if (current && !current.game && !current.connected[idx]) destroyRoom(current);
-    }, 45000);
   }
+  // Комнату ожидания не закрываем при потере связи: стол ждёт игрока,
+  // ссылка остаётся рабочей, а сам игрок вернётся в неё при повторном входе.
 
   setTimeout(() => {
     const current = sessions.get(uid);
-    if (current && !current.conn) sessions.delete(uid);
+    if (!current || current.conn) return;
+    const waitingRoom = current.roomCode ? rooms.get(current.roomCode) : null;
+    if (waitingRoom && !waitingRoom.game) return;
+    sessions.delete(uid);
   }, 30 * 60000);
 }
 
@@ -1559,7 +1630,7 @@ setInterval(() => {
   for (const room of rooms.values()) {
     const idle = now - room.lastActivity;
     if (room.result && idle > 10 * 60000) destroyRoom(room);
-    else if (!room.game && idle > 10 * 60000) destroyRoom(room);
+    else if (!room.game && idle > WAITING_ROOM_TTL_MS) destroyRoom(room);
     else if (room.game && !room.game.over && idle > 60 * 60000) destroyRoom(room);
   }
 }, 60000).unref();

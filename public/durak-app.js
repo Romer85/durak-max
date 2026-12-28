@@ -32,6 +32,7 @@
     seenTable: new Set(),
     lastMoves: -1,
     targetIndex: null,
+    selected: [],
     resultKey: null,
     sound: true,
     httpToken: '',
@@ -81,6 +82,7 @@
     btnQueueBot: $('#btnQueueBot'),
     waitModal: $('#waitModal'),
     roomCode: $('#roomCode'),
+    waitPlayers: $('#waitPlayers'),
     waitHint: $('#waitHint'),
     resultModal: $('#resultModal'),
     resultBadge: $('#resultBadge'),
@@ -942,6 +944,14 @@
       el.resultModal.hidden = true;
     }
 
+    const freshGame = room.game;
+    if (freshGame && !freshGame.over && freshGame.turn === room.you && freshGame.phase !== 'defend') {
+      const canPlay = new Set((freshGame.can && freshGame.can.play) || []);
+      S.selected = S.selected.filter((id) => canPlay.has(id));
+    } else {
+      S.selected = [];
+    }
+
     if (room.status === 'waiting') {
       showWaitRoom(room.code, room);
       return;
@@ -976,10 +986,24 @@
         const avatar = o.avatar
           ? `<img src="${esc(o.avatar)}" alt="">`
           : `<span>${esc(initials(o.name))}</span>`;
-        const role = !o.active ? 'вышел' : o.defender ? 'защищается' : o.attacker ? 'атакует' : '';
-        return `<div class="opp-chip ${game.turn === o.idx ? 'is-turn' : ''} ${o.defender ? 'is-defender' : ''} ${!o.active ? 'is-out' : ''}">
+        let role = '';
+        if (!o.active) role = 'вышел';
+        else if (game.phase === 'take' && o.defender) role = 'берёт';
+        else if (game.turn === o.idx) role = game.phase === 'take' ? 'подкидывает' : (game.phase === 'defend' ? 'отбивается' : 'ходит');
+        else if (o.defender) role = 'отбивается';
+        else if (o.attacker) role = 'атакует';
+        const cls = [
+          'opp-chip',
+          game.turn === o.idx ? 'is-turn' : '',
+          o.defender ? 'is-defender' : '',
+          o.defender && game.phase === 'take' ? 'is-taking' : '',
+          !o.active ? 'is-out' : '',
+          o.connected === false ? 'is-offline' : '',
+        ].filter(Boolean).join(' ');
+        return `<div class="${cls}">
           <div class="opp-chip__avatar">${avatar}</div>
-          <div class="opp-chip__text"><b>${esc(o.name)}</b><span>${o.cards} ${plural(o.cards, 'карта', 'карты', 'карт')}${role ? ' · ' + role : ''}</span></div>
+          <div class="opp-chip__text"><b>${esc(o.name)}</b><span>${o.cards} ${plural(o.cards, 'карта', 'карты', 'карт')}${o.connected === false ? ' · не в сети' : ''}</span></div>
+          ${role ? `<span class="opp-chip__role">${role}</span>` : ''}
         </div>`;
       }).join('');
     } else {
@@ -989,7 +1013,8 @@
       el.oppRow.hidden = true;
       setAvatar(el.oppAvatar, opp);
       el.oppName.textContent = opp.name;
-      el.oppMeta.textContent = `${opp.rating} · ${game.oppCards} ${plural(game.oppCards, 'карта', 'карты', 'карт')}${opp.bot ? ' · бот' : ''}`;
+      const takeNote = game.phase === 'take' ? ' · берёт' : '';
+      el.oppMeta.textContent = `${opp.rating} · ${game.oppCards} ${plural(game.oppCards, 'карта', 'карты', 'карт')}${opp.bot ? ' · бот' : ''}${takeNote}`;
       el.oppChip.classList.toggle('is-offline', !opp.connected);
       renderOppHand(game.oppCards, opp.back);
     }
@@ -1079,12 +1104,13 @@
       const t = n === 1 ? 0 : (index / (n - 1) - 0.5) * 2;
       const rot = t * Math.min(14, 2 + n * 1.25);
       const dy = Math.abs(t) * Math.min(12, n * 1.3);
+      const selected = myTurn && S.selected.includes(card.id);
       const canPlay = myTurn && (game.phase === 'defend' ? (beatable.has(card.id) || transferable.has(card.id)) : playable.has(card.id));
-      const dim = myTurn && !canPlay;
+      const dim = myTurn && !canPlay && !selected;
       const margin = index === 0 ? 0 : overlap;
       return `
-        <div class="slot" style="--rot:${rot.toFixed(2)}deg;--dy:${dy.toFixed(2)}px;margin-left:${margin.toFixed(1)}px">
-          ${cardMarkup(card, `${canPlay ? 'is-playable' : ''} ${dim ? 'is-disabled' : ''}`, 'button')}
+        <div class="slot ${selected ? 'is-selected' : ''}" style="--rot:${rot.toFixed(2)}deg;--dy:${dy.toFixed(2)}px;margin-left:${margin.toFixed(1)}px">
+          ${cardMarkup(card, `${canPlay ? 'is-playable' : ''} ${dim ? 'is-disabled' : ''} ${selected ? 'is-selected' : ''}`, 'button')}
         </div>
       `;
     }).join('');
@@ -1095,8 +1121,20 @@
   function renderActions(game, room) {
     const can = game.can || {};
     const buttons = [];
+    const me = room ? room.you : -1;
+    const myTurn = Boolean(room && game.turn === me);
+    const attackPhase = game.phase === 'attack' || game.phase === 'take';
+    if (myTurn && attackPhase && S.selected.length) {
+      const label = game.table.length
+        ? `Подкинуть (${S.selected.length})`
+        : `Ходить (${S.selected.length})`;
+      buttons.push(`<button class="act act--primary" data-act="confirm">${label}</button>`);
+    }
     if (can.pass) {
-      const label = room && room.you === game.attacker ? 'Бито' : 'Пропустить';
+      let label = 'Пропустить';
+      if (room && me === game.attacker) {
+        label = game.phase === 'take' ? 'Хватит' : 'Бито';
+      }
       buttons.push(`<button class="act act--gold" data-act="pass">${label}</button>`);
     }
     if (can.take) buttons.push('<button class="act act--danger" data-act="take">Взять</button>');
@@ -1111,6 +1149,10 @@
       el.turnNote.textContent = 'Игра завершена';
       return;
     }
+    if (game.phase === 'take' && game.defender === me) {
+      el.turnNote.innerHTML = '<b>Вы берёте карты</b> · соперник может подкинуть ещё';
+      return;
+    }
     if (!myTurn) {
       const current = game.turn === null ? null : room.players[game.turn];
       if (!current) {
@@ -1122,8 +1164,10 @@
     }
     if (game.phase === 'attack') {
       el.turnNote.innerHTML = game.table.length
-        ? '<b>Ваш ход</b> · подкиньте карту или жмите «Бито»'
-        : '<b>Ваш ход</b> · атакуйте';
+        ? '<b>Ваш ход</b> · выберите карты и жмите «Подкинуть» или «Бито»'
+        : '<b>Ваш ход</b> · выберите карту или несколько и жмите «Ходить»';
+    } else if (game.phase === 'take') {
+      el.turnNote.innerHTML = '<b>Соперник берёт</b> · подкиньте карты или жмите «Хватит»';
     } else if (game.phase === 'defend') {
       el.turnNote.innerHTML = (game.can && game.can.transfer && game.can.transfer.length)
         ? '<b>Отражайтесь</b> · можно перевести картой того же достоинства'
@@ -1186,7 +1230,9 @@
 
     if (draw) {
       el.resultTitle.textContent = 'Ничья';
-      el.resultSub.textContent = 'Все вышли из игры одновременно.';
+      el.resultSub.textContent = result.drawByLimit
+        ? 'Партия затянулась — засчитана ничья.'
+        : 'Все вышли из игры одновременно.';
     } else if (win) {
       el.resultTitle.textContent = result.forfeit ? 'Соперник вышел' : 'Победа';
       if (room.players.length > 2) {
@@ -1268,12 +1314,30 @@
 
   function showWaitRoom(code, room) {
     el.roomCode.textContent = code;
+    const capacity = (room && room.size) || S.tableSize || 2;
+    const players = room && room.players ? room.players : [];
+    const have = players.length || 1;
+    const need = Math.max(0, capacity - have);
+    if (el.waitPlayers) {
+      el.waitPlayers.innerHTML = players.map((p) => {
+        const status = p.bot
+          ? 'бот'
+          : p.connected ? 'за столом' : 'не в сети — ждём';
+        return `<div class="wait-player ${p.connected || p.bot ? '' : 'is-offline'}">
+          <span class="wait-player__dot"></span>
+          <b>${esc(p.name)}</b>
+          <span>${status}</span>
+        </div>`;
+      }).join('');
+    }
     if (el.waitHint) {
-      const have = room && room.players ? room.players.length : 1;
-      const need = Math.max(0, (S.tableSize || 2) - have);
-      el.waitHint.textContent = S.tableSize > 2 && need > 0
-        ? 'Стол на ' + S.tableSize + '. Ждём ещё ' + need + ' — отправьте ссылку.'
-        : '';
+      if (have >= capacity) {
+        el.waitHint.textContent = 'Все за столом. Ждём, пока все игроки будут на связи…';
+      } else if (capacity > 2) {
+        el.waitHint.textContent = 'Стол на ' + capacity + ' · за столом ' + have + ' · ждём ещё ' + need + '. Ссылка работает, даже если закрыть окно.';
+      } else {
+        el.waitHint.textContent = 'Ждём соперника. Ссылка работает, даже если закрыть окно.';
+      }
     }
     el.waitModal.hidden = false;
     el.queueModal.hidden = true;
@@ -1315,6 +1379,28 @@
     playSound('click');
   }
 
+  function canSelectCard(game, id) {
+    const playable = (game.can && game.can.play) || [];
+    if (!playable.includes(id)) return false;
+    const card = (game.hand || []).find((item) => item.id === id);
+    if (!card) return false;
+    const ranks = new Set();
+    for (const row of game.table) {
+      ranks.add(row.a.r);
+      if (row.d) ranks.add(row.d.r);
+    }
+    let len = game.table.length;
+    for (const selId of S.selected) {
+      const sel = (game.hand || []).find((item) => item.id === selId);
+      if (!sel) continue;
+      ranks.add(sel.r);
+      len += 1;
+    }
+    if (len >= game.maxTable) return false;
+    if (len === 0) return true;
+    return ranks.has(card.r);
+  }
+
   function handleHandClick(event) {
     const cardNode = event.target.closest('[data-card]');
     if (!cardNode) return;
@@ -1344,12 +1430,24 @@
       sendAction({ type: 'beat', cardId: id, index: chosen.index });
       return;
     }
-    if (!(game.can.play || []).includes(id)) {
+    if (game.phase !== 'attack' && game.phase !== 'take') {
       nudge(cardNode);
       return;
     }
+    const selectedIdx = S.selected.indexOf(id);
+    if (selectedIdx >= 0) {
+      S.selected.splice(selectedIdx, 1);
+      playSound('click');
+      renderGame(S.room);
+      return;
+    }
+    if (!canSelectCard(game, id)) {
+      nudge(cardNode);
+      return;
+    }
+    S.selected.push(id);
     playSound('card');
-    sendAction({ type: 'play', cardId: id });
+    renderGame(S.room);
   }
 
   function handleTableClick(event) {
@@ -1944,7 +2042,17 @@
     el.actions.addEventListener('click', (event) => {
       const btn = event.target.closest('[data-act]');
       if (!btn) return;
+      if (btn.dataset.act === 'confirm') {
+        const game = S.room && S.room.game;
+        if (!game || !S.selected.length) return;
+        const cardIds = S.selected.slice();
+        S.selected = [];
+        playSound('card');
+        sendAction({ type: 'play', cardIds });
+        return;
+      }
       playSound('click');
+      S.selected = [];
       sendAction({ type: btn.dataset.act });
     });
 

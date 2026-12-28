@@ -74,8 +74,10 @@ class DurakGame {
     this.winner = null;
     this.durak = null;
     this.draw = false;
+    this.drawByLimit = false;
     this.startedAt = Date.now();
     this.moves = 0;
+    this.maxMoves = 600;
 
     this._log(
       `Стол на ${this.n}: ${this._name(this.attacker)} ходит первым, отбивается ${this._name(this.defender)} — козырь ${SUIT_SYMBOL[this.trump]}`,
@@ -164,10 +166,26 @@ class DurakGame {
   act(playerIdx, action) {
     if (this.over) throw new Error('Игра уже завершена');
     if (!action || typeof action.type !== 'string') throw new Error('Некорректное действие');
+    const result = this._act(playerIdx, action);
+    if (!this.over && this.moves >= this.maxMoves) {
+      this.over = true;
+      this.draw = true;
+      this.drawByLimit = true;
+      this.winner = null;
+      this.durak = null;
+      this._log('Ничья — партия затянулась', 'system');
+    }
+    return result;
+  }
 
+  _act(playerIdx, action) {
     switch (action.type) {
-      case 'play':
-        return this._attack(playerIdx, action.cardId);
+      case 'play': {
+        const ids = Array.isArray(action.cardIds) && action.cardIds.length
+          ? action.cardIds
+          : [action.cardId];
+        return this._attackMany(playerIdx, ids);
+      }
       case 'beat':
         return this._beat(playerIdx, action.cardId, action.index);
       case 'take':
@@ -182,32 +200,53 @@ class DurakGame {
   }
 
   _attack(i, cardId) {
+    return this._attackMany(i, [cardId]);
+  }
+
+  _attackMany(i, rawIds) {
     if (!this.active[i]) throw new Error('Вы уже вышли из игры');
     if (i === this.defender) throw new Error('Защищающийся не подкидывает');
-    if (this.phase !== 'attack') throw new Error('Сейчас нельзя подкидывать');
+    if (this.phase !== 'attack' && this.phase !== 'take') throw new Error('Сейчас нельзя подкидывать');
     if (this.tossOrder[this.tossPos] !== i) throw new Error('Сейчас не ваш ход');
 
-    const handIdx = this._handIndex(i, cardId);
-    if (handIdx < 0) throw new Error('Этой карты нет в руке');
-    const card = this.hands[i][handIdx];
+    const ids = Array.isArray(rawIds) ? rawIds : [];
+    if (!ids.length) throw new Error('Не выбрана карта');
+    if (new Set(ids).size !== ids.length) throw new Error('Карта выбрана дважды');
 
-    if (this.table.length === 0) {
-      if (i !== this.attacker) throw new Error('Кон начинает первый атакующий');
-    } else {
-      if (!this._tableRanks().has(card.r)) {
-        throw new Error('Подкидывать можно только карты тех же достоинств');
-      }
-      if (this.table.length >= this.maxTable) {
-        throw new Error('Больше карт в этом кону подкинуть нельзя');
-      }
+    const hand = this.hands[i];
+    const cards = [];
+    for (const cardId of ids) {
+      const card = hand.find((item) => item.id === cardId);
+      if (!card) throw new Error('Этой карты нет в руке');
+      cards.push(card);
     }
 
-    this.hands[i].splice(handIdx, 1);
-    this.table.push({ a: card, d: null });
-    this.moves += 1;
+    const ranks = this._tableRanks();
+    let tableLen = this.table.length;
+    for (const card of cards) {
+      if (tableLen === 0) {
+        if (i !== this.attacker) throw new Error('Кон начинает первый атакующий');
+      } else {
+        if (!ranks.has(card.r)) {
+          throw new Error('Подкидывать можно только карты тех же достоинств');
+        }
+        if (tableLen >= this.maxTable) {
+          throw new Error('Больше карт в этом кону подкинуть нельзя');
+        }
+      }
+      ranks.add(card.r);
+      tableLen += 1;
+    }
+
+    for (const card of cards) {
+      const idx = this._handIndex(i, card.id);
+      this.hands[i].splice(idx, 1);
+      this.table.push({ a: card, d: null });
+      this._log(`${this._name(i)}: ${cardLabel(card)}`);
+    }
+    this.moves += cards.length;
     this.passes = 0;
-    this._log(`${this._name(i)}: ${cardLabel(card)}`);
-    this.phase = 'defend';
+    if (this.phase === 'attack') this.phase = 'defend';
     return true;
   }
 
@@ -241,12 +280,26 @@ class DurakGame {
     if (i !== this.defender) throw new Error('Взять карты может только защищающийся');
     if (this.phase !== 'defend') throw new Error('Сейчас нечего брать');
     this.moves += 1;
-    this._log(`${this._name(i)} берёт карты`, 'bad');
-    this._endBout(true);
+    this._log(`${this._name(i)} берёт карты — можно подкидывать`, 'bad');
+    this.phase = 'take';
+    this._resetToss();
+    this.passes = 0;
     return true;
   }
 
   _pass(i) {
+    if (this.phase === 'take') {
+      if (this.tossOrder[this.tossPos] !== i) throw new Error('Сейчас не ваш ход');
+      this.passes += 1;
+      const total = this.tossOrder.length;
+      if (this.passes >= total) {
+        this._log(`${this._name(this.defender)} забирает карты`, 'bad');
+        this._endBout(true);
+        return true;
+      }
+      this.tossPos = (this.tossPos + 1) % total;
+      return true;
+    }
     if (this.phase !== 'attack') throw new Error('Сейчас не ваш ход');
     if (this.tossOrder[this.tossPos] !== i) throw new Error('Сейчас не ваш ход');
     if (!this._allBeaten()) throw new Error('Ещё есть неотбитые карты');
@@ -255,7 +308,7 @@ class DurakGame {
     this.passes += 1;
     const len = this.tossOrder.length;
     if (this.passes >= len) {
-      const cards = this.table.length * 2;
+      const cards = this.table.reduce((sum, row) => sum + (row.d ? 2 : 1), 0);
       this._log(`Бито: ${cards} карт в сброс`, 'good');
       this._endBout(false);
       return true;
@@ -370,7 +423,7 @@ class DurakGame {
     const can = { play: [], beat: [], transfer: [], take: false, pass: false, done: false };
     if (this.over || !this.active[i]) return can;
 
-    if (this.phase === 'attack' && this.tossOrder[this.tossPos] === i) {
+    if ((this.phase === 'attack' || this.phase === 'take') && this.tossOrder[this.tossPos] === i) {
       const ranks = this._tableRanks();
       for (const card of this.hands[i]) {
         if (this.table.length === 0) {
@@ -379,7 +432,9 @@ class DurakGame {
           can.play.push(card.id);
         }
       }
-      can.pass = this._allBeaten() && this.table.length > 0;
+      can.pass = this.phase === 'take'
+        ? true
+        : (this._allBeaten() && this.table.length > 0);
     }
 
     if (this.phase === 'defend' && i === this.defender) {

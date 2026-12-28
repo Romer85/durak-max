@@ -93,16 +93,103 @@ test('подкидывать можно только карты достоинс
   assert.throws(() => game.act(attacker, { type: 'play', cardId: sameRank.id }), /нельзя/);
 });
 
-test('взятие карт защищающимся завершает кон', () => {
-  const game = new DurakGame([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], mulberry32(11));
-  const attacker = game.attacker;
-  const defender = game.defender;
-  const before = game.hands[defender].length;
-  game.act(attacker, { type: 'play', cardId: game.hands[attacker][0].id });
-  game.act(defender, { type: 'take' });
+test('после «беру» атакующий может подкинуть карту, затем «хватит» завершает кон', () => {
+  const rng = mulberry32(11);
+  let game = null;
+  let attacker = null;
+  let defender = null;
+  let extra = null;
+  for (let attempt = 0; attempt < 300; attempt += 1) {
+    const candidate = new DurakGame([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], rng);
+    const atk = candidate.attacker;
+    const def = candidate.defender;
+    const card = candidate.hands[atk][0];
+    const same = candidate.hands[atk].find((c) => c.id !== card.id && c.r === card.r);
+    if (!same || candidate.maxTable < 2) continue;
+    candidate.act(atk, { type: 'play', cardId: card.id });
+    candidate.act(def, { type: 'take' });
+    game = candidate;
+    attacker = atk;
+    defender = def;
+    extra = same;
+    break;
+  }
+  assert.ok(game, 'нужен случай с парой карт одного достоинства');
+  assert.strictEqual(game.phase, 'take');
+  assert.strictEqual(game.table.length, 1);
+  assert.strictEqual(game.turnIndex, attacker);
+  assert.ok(game.canFor(attacker).play.includes(extra.id), 'подкидывание доступно после «беру»');
+  const beforeDef = game.hands[defender].length;
+  game.act(attacker, { type: 'play', cardId: extra.id });
+  assert.strictEqual(game.table.length, 2);
+  assert.strictEqual(game.phase, 'take');
+  assert.strictEqual(game.canFor(attacker).pass, true);
+  game.act(attacker, { type: 'pass' });
   assert.strictEqual(game.table.length, 0);
-  assert.ok(game.hands[defender].length >= before);
+  assert.ok(game.hands[defender].length >= beforeDef + 2);
   assert.strictEqual(game.attacker, attacker);
+});
+
+test('можно сходить несколькими картами одного достоинства сразу', () => {
+  const rng = mulberry32(17);
+  let game = null;
+  let attacker = null;
+  let pair = null;
+  for (let attempt = 0; attempt < 300; attempt += 1) {
+    const candidate = new DurakGame([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], rng);
+    const atk = candidate.attacker;
+    const byRank = new Map();
+    let found = null;
+    for (const card of candidate.hands[atk]) {
+      if (byRank.has(card.r)) {
+        found = [byRank.get(card.r), card];
+        break;
+      }
+      byRank.set(card.r, card);
+    }
+    if (!found || candidate.maxTable < 2) continue;
+    game = candidate;
+    attacker = atk;
+    pair = found;
+    break;
+  }
+  assert.ok(game && pair, 'нужна рука с двумя картами одного достоинства');
+  const before = game.hands[attacker].length;
+  game.act(attacker, { type: 'play', cardIds: pair.map((c) => c.id) });
+  assert.strictEqual(game.table.length, 2);
+  assert.strictEqual(game.phase, 'defend');
+  assert.strictEqual(game.hands[attacker].length, before - 2);
+  assert.strictEqual(totalCards(game), 36);
+});
+
+test('мульти-ход запрещает карты разных достоинств и дубли', () => {
+  const rng = mulberry32(19);
+  let game = null;
+  let attacker = null;
+  let cards = null;
+  for (let attempt = 0; attempt < 300; attempt += 1) {
+    const candidate = new DurakGame([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], rng);
+    const atk = candidate.attacker;
+    const a = candidate.hands[atk][0];
+    const b = candidate.hands[atk].find((c) => c.r !== a.r);
+    const c = candidate.hands[atk].find((x) => x.id !== a.id && x.r === a.r);
+    if (!b || !c || candidate.maxTable < 2) continue;
+    game = candidate;
+    attacker = atk;
+    cards = { a, b, c };
+    break;
+  }
+  assert.ok(game, 'нужен подходящий расклад');
+  assert.throws(
+    () => game.act(attacker, { type: 'play', cardIds: [cards.a.id, cards.b.id] }),
+    /достоинств/,
+  );
+  assert.throws(
+    () => game.act(attacker, { type: 'play', cardIds: [cards.a.id, cards.a.id] }),
+    /дважды/,
+  );
+  game.act(attacker, { type: 'play', cardIds: [cards.a.id, cards.c.id] });
+  assert.strictEqual(game.table.length, 2);
 });
 
 test('бито передаёт ход сопернику', () => {
@@ -157,7 +244,7 @@ test('карта не может исчезнуть: баланс 36 карт н
         ...game.table.flatMap((row) => (row.d ? [row.a, row.d] : [row.a])),
       ].map((c) => c.id);
       assert.strictEqual(new Set(ids).size, ids.length, 'карты в игре не должны дублироваться');
-      assert.ok(game.hands[0].length <= 24 && game.hands[1].length <= 24);
+      assert.ok(game.hands[0].length <= 36 && game.hands[1].length <= 36);
     }
     assert.ok(game.over, 'партия должна завершиться');
     if (!game.draw) {

@@ -45,19 +45,44 @@ function chooseAttack(game, me) {
     return trump ? { type: 'play', cardId: trump.id } : null;
   }
 
+  const limit = game.maxTable - game.table.length;
   const candidates = hand
     .filter((card) => tableRanks.has(card.r) && card.s !== game.trump)
-    .sort(byRank);
+    .sort(byRank)
+    .slice(0, limit);
   if (candidates.length > 0) {
-    return { type: 'play', cardId: candidates[0].id };
+    if (candidates.length === 1) return { type: 'play', cardId: candidates[0].id };
+    return { type: 'play', cardIds: candidates.map((card) => card.id) };
   }
   return null;
+}
+
+function chooseTakeAttack(game, me) {
+  if (game.table.length >= game.maxTable) return null;
+  const tableRanks = new Set();
+  for (const row of game.table) {
+    tableRanks.add(row.a.r);
+    if (row.d) tableRanks.add(row.d.r);
+  }
+  const limit = game.maxTable - game.table.length;
+  const picked = [];
+  const hand = game.hands[me].slice().sort(byRank);
+  for (const card of hand) {
+    if (picked.length >= limit) break;
+    if (card.s === game.trump) continue;
+    if (!tableRanks.has(card.r)) continue;
+    picked.push(card);
+  }
+  if (!picked.length) return null;
+  return { type: 'play', cardIds: picked.map((card) => card.id) };
 }
 
 function chooseDefense(game, me) {
   const hand = game.hands[me];
   const best = cheapestBeat(hand, game.table, game.trump);
   if (!best) return { type: 'take' };
+  // Без колоды отбиваемся, если есть чем: иначе партия может зациклиться на взятиях.
+  if (game.deck.length === 0) return { type: 'beat', cardId: best.card.id, index: best.index };
   const trumpCount = hand.filter((card) => card.s === game.trump).length;
   const unbeat = game.table.filter((row) => !row.d).length;
   if (best.cost >= 100) {
@@ -75,6 +100,10 @@ function chooseBotAction(game, me) {
   if (game.turnIndex !== me) return null;
   if (game.active && !game.active[me]) return null;
 
+  if (game.phase === 'take') {
+    return chooseTakeAttack(game, me) || { type: 'pass' };
+  }
+
   if (game.phase === 'attack') {
     return chooseAttack(game, me) || { type: 'pass' };
   }
@@ -91,7 +120,7 @@ function fallbackAction(game, me) {
   if (game.turnIndex !== me) return null;
   const can = game.canFor(me);
   if (game.phase === 'defend') return { type: 'take' };
-  if (game.phase === 'attack') {
+  if (game.phase === 'attack' || game.phase === 'take') {
     if (!can.play.length) return can.pass ? { type: 'pass' } : null;
     return { type: 'play', cardId: can.play[0] };
   }
